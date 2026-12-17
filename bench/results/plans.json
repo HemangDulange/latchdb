@@ -1,0 +1,144 @@
+{
+  "Machine": {
+    "Date": "2026-12-17",
+    "CPU": "Intel(R) Xeon(R) Processor",
+    "OS": "linux/amd64",
+    "Go": "go1.24.7",
+    "Cores": 2
+  },
+  "Result": [
+    {
+      "Name": "point lookup",
+      "Query": "SELECT * FROM items WHERE id = 12345",
+      "ChosenMs": 0.012,
+      "WorstMs": 1.415,
+      "WorstTimedOut": false,
+      "Speedup": 117.91666666666667,
+      "ChosenPlan": [
+        "Index Scan using items_pkey on items  (cost=2.12 rows=1)",
+        "  Index Cond: (items.id = 12345)"
+      ],
+      "WorstPlan": [
+        "Seq Scan on items  (cost=536.00 rows=1)",
+        "  Filter: (items.id = 12345)"
+      ]
+    },
+    {
+      "Name": "orders of one customer",
+      "Query": "SELECT count(*), sum(i.price) FROM customers c JOIN orders o ON o.customer = c.id JOIN items i ON i.order_id = o.id WHERE c.id = 42",
+      "ChosenMs": 0.154,
+      "WorstMs": 4666.991,
+      "WorstTimedOut": false,
+      "Speedup": 30305.136363636364,
+      "ChosenPlan": [
+        "Aggregate  (cost=105.75 rows=1)",
+        "  Aggregates: count(*), sum(i.price)",
+        "  -\u003e  Nested Loop  (cost=105.59 rows=30)",
+        "        -\u003e  Nested Loop  (cost=24.48 rows=10)",
+        "              -\u003e  Index Scan using customers_pkey on customers c  (cost=2.12 rows=1)",
+        "                    Index Cond: (c.id = 42)",
+        "              -\u003e  Index Scan using orders_customer on orders o  (cost=22.25 rows=10)",
+        "                    Index Cond: (o.customer = c.id)",
+        "        -\u003e  Index Scan using items_order on items i  (cost=8.07 rows=3)",
+        "              Index Cond: (i.order_id = o.id)"
+      ],
+      "WorstPlan": [
+        "Aggregate  (cost=2251147.96 rows=1)",
+        "  Aggregates: count(*), sum(i.price)",
+        "  -\u003e  Nested Loop  (cost=2251147.80 rows=30)",
+        "        Join Filter: ((i.order_id = o.id) AND (o.customer = c.id))",
+        "        -\u003e  Seq Scan on orders o  (cost=143.00 rows=10000)",
+        "        -\u003e  Materialize  (cost=1004.50 rows=30000)",
+        "              -\u003e  Nested Loop  (cost=929.50 rows=30000)",
+        "                    -\u003e  Seq Scan on customers c  (cost=18.50 rows=1)",
+        "                          Filter: (c.id = 42)",
+        "                    -\u003e  Materialize  (cost=536.00 rows=30000)",
+        "                          -\u003e  Seq Scan on items i  (cost=461.00 rows=30000)"
+      ]
+    },
+    {
+      "Name": "three-way join by city",
+      "Query": "SELECT c.city, sum(i.price) FROM customers c JOIN orders o ON o.customer = c.id JOIN items i ON i.order_id = o.id WHERE c.city = 7 GROUP BY c.city",
+      "ChosenMs": 3.217,
+      "WorstMs": 60000.032,
+      "WorstTimedOut": true,
+      "Speedup": 18650.92695057507,
+      "ChosenPlan": [
+        "HashAggregate  (cost=736.75 rows=50)",
+        "  Group Key: c.city",
+        "  Aggregates: sum(i.price)",
+        "  -\u003e  Hash Join  (cost=733.25 rows=600)",
+        "        Hash Cond: (i.order_id = o.id)",
+        "        -\u003e  Seq Scan on items i  (cost=461.00 rows=30000)",
+        "        -\u003e  Hash Join  (cost=188.75 rows=200)",
+        "              Hash Cond: (o.customer = c.id)",
+        "              -\u003e  Seq Scan on orders o  (cost=143.00 rows=10000)",
+        "              -\u003e  Seq Scan on customers c  (cost=18.50 rows=20)",
+        "                    Filter: (c.city = 7)"
+      ],
+      "WorstPlan": [
+        "HashAggregate  (cost=45009707.00 rows=50)",
+        "  Group Key: c.city",
+        "  Aggregates: sum(i.price)",
+        "  -\u003e  Nested Loop  (cost=45009703.50 rows=600)",
+        "        Join Filter: ((i.order_id = o.id) AND (o.customer = c.id))",
+        "        -\u003e  Seq Scan on orders o  (cost=143.00 rows=10000)",
+        "        -\u003e  Materialize  (cost=9554.50 rows=600000)",
+        "              -\u003e  Nested Loop  (cost=8054.50 rows=600000)",
+        "                    -\u003e  Seq Scan on customers c  (cost=18.50 rows=20)",
+        "                          Filter: (c.city = 7)",
+        "                    -\u003e  Materialize  (cost=536.00 rows=30000)",
+        "                          -\u003e  Seq Scan on items i  (cost=461.00 rows=30000)"
+      ]
+    },
+    {
+      "Name": "full three-way join",
+      "Query": "SELECT count(*), sum(i.price) FROM customers c JOIN orders o ON o.customer = c.id JOIN items i ON i.order_id = o.id",
+      "ChosenMs": 6.221,
+      "WorstMs": 60000.032,
+      "WorstTimedOut": true,
+      "Speedup": 9644.756791512618,
+      "ChosenPlan": [
+        "Aggregate  (cost=1407.51 rows=1)",
+        "  Aggregates: count(*), sum(i.price)",
+        "  -\u003e  Hash Join  (cost=1257.50 rows=30000)",
+        "        Hash Cond: (i.order_id = o.id)",
+        "        -\u003e  Seq Scan on items i  (cost=461.00 rows=30000)",
+        "        -\u003e  Hash Join  (cost=296.50 rows=10000)",
+        "              Hash Cond: (o.customer = c.id)",
+        "              -\u003e  Seq Scan on orders o  (cost=143.00 rows=10000)",
+        "              -\u003e  Seq Scan on customers c  (cost=16.00 rows=1000)"
+      ],
+      "WorstPlan": [
+        "Aggregate  (cost=2250451145.01 rows=1)",
+        "  Aggregates: count(*), sum(i.price)",
+        "  -\u003e  Nested Loop  (cost=2250450995.00 rows=30000)",
+        "        Join Filter: ((i.order_id = o.id) AND (o.customer = c.id))",
+        "        -\u003e  Seq Scan on orders o  (cost=143.00 rows=10000)",
+        "        -\u003e  Materialize  (cost=450552.00 rows=30000000)",
+        "              -\u003e  Nested Loop  (cost=375552.00 rows=30000000)",
+        "                    -\u003e  Seq Scan on customers c  (cost=16.00 rows=1000)",
+        "                    -\u003e  Materialize  (cost=536.00 rows=30000)",
+        "                          -\u003e  Seq Scan on items i  (cost=461.00 rows=30000)"
+      ]
+    },
+    {
+      "Name": "latest ten",
+      "Query": "SELECT id, price FROM items ORDER BY id DESC LIMIT 10",
+      "ChosenMs": 0.015,
+      "WorstMs": 3.082,
+      "WorstTimedOut": false,
+      "Speedup": 205.46666666666667,
+      "ChosenPlan": [
+        "Limit  (cost=0.30 rows=10)",
+        "  -\u003e  Index Scan Backward using items_pkey on items  (cost=613.10 rows=30000)"
+      ],
+      "WorstPlan": [
+        "Limit  (cost=998.77 rows=10)",
+        "  -\u003e  Sort  (cost=998.77 rows=10)",
+        "        Sort Key: items.id DESC",
+        "        -\u003e  Seq Scan on items  (cost=461.00 rows=30000)"
+      ]
+    }
+  ]
+}

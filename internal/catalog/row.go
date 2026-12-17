@@ -43,9 +43,9 @@ func (t *Table) EncodeRow(b []byte, row []sql.Datum) []byte {
 	return b
 }
 
-// DecodeRow reads a stored row into out, which has one place per column. Only
-// the columns in need are filled in; nil means all.
-func (t *Table) DecodeRow(b []byte, out []sql.Datum, need []bool) error {
+// DecodeRow reads a stored row into out. Place says where each column goes, or
+// -1 if it is not needed; nil puts all columns in their order.
+func (t *Table) DecodeRow(b []byte, out []sql.Datum, place []int) error {
 	n := len(t.Columns)
 	bits := (n + 7) / 8
 	if len(b) < bits {
@@ -53,10 +53,14 @@ func (t *Table) DecodeRow(b []byte, out []sql.Datum, need []bool) error {
 	}
 	nulls, b := b[:bits], b[bits:]
 	for i := range n {
-		want := need == nil || need[i]
+		at := i
+		if place != nil {
+			at = place[i]
+		}
+		want := at >= 0
 		if nulls[i/8]&(1<<(i%8)) != 0 {
 			if want {
-				out[i] = sql.Null
+				out[at] = sql.Null
 			}
 			continue
 		}
@@ -66,7 +70,7 @@ func (t *Table) DecodeRow(b []byte, out []sql.Datum, need []bool) error {
 				return t.malformed()
 			}
 			if want {
-				out[i] = sql.NewFloat(math.Float64frombits(binary.LittleEndian.Uint64(b)))
+				out[at] = sql.NewFloat(math.Float64frombits(binary.LittleEndian.Uint64(b)))
 			}
 			b = b[8:]
 		case sql.Bool:
@@ -74,7 +78,7 @@ func (t *Table) DecodeRow(b []byte, out []sql.Datum, need []bool) error {
 				return t.malformed()
 			}
 			if want {
-				out[i] = sql.NewBool(b[0] != 0)
+				out[at] = sql.NewBool(b[0] != 0)
 			}
 			b = b[1:]
 		case sql.Text:
@@ -83,7 +87,7 @@ func (t *Table) DecodeRow(b []byte, out []sql.Datum, need []bool) error {
 				return t.malformed()
 			}
 			if want {
-				out[i] = sql.NewText(string(b[w : w+int(l)]))
+				out[at] = sql.NewText(string(b[w : w+int(l)]))
 			}
 			b = b[w+int(l):]
 		default:
@@ -92,7 +96,7 @@ func (t *Table) DecodeRow(b []byte, out []sql.Datum, need []bool) error {
 				return t.malformed()
 			}
 			if want {
-				out[i] = sql.NewInt(typ, v)
+				out[at] = sql.NewInt(typ, v)
 			}
 			b = b[w:]
 		}

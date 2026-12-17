@@ -67,3 +67,15 @@ One line each: what was chosen, and why.
 - A nested loop passes values to its right side under new column numbers, so that a correlated subquery elsewhere cannot overwrite them.
 - Parser nesting is limited to 500 levels, so that hostile input cannot exhaust the stack.
 - VACUUM of a table runs in its own transaction, and not inside BEGIN, as in PostgreSQL.
+
+## Phase 5: optimizer
+- Inner joins are ordered by dynamic programming over all subsets of up to 10 tables; larger blocks are joined greedily. Pairs without a join condition are only considered where nothing else connects them.
+- A left join is never reordered with its surroundings, but it becomes an inner join if a condition above it rejects NULLs.
+- `EXISTS`, `NOT EXISTS` and `IN` without grouping or limits run as semi and anti joins. `NOT IN` stays a subquery, because a NULL in its result makes it unknown.
+- Plans for one set of tables are kept apart only by cost, start-up cost and sort order. The start-up cost is what makes `ORDER BY ... LIMIT` use an index.
+- Costs follow PostgreSQL's constants, except that a random page costs 2 and not 4, because most pages are in memory.
+- `ANALYZE` reads the whole table and samples 30,000 rows. It stores up to 24 common values and a histogram of 64 parts per column.
+- Sorts, hash joins and aggregations each get 4 MB before they write to temporary files. A part that is still too large is divided again up to five times; after that its rows share a few keys and are handled in memory.
+- The right rows of a merge join that share a key are kept in memory, whatever their number.
+- Each random query in the SQLite test runs with four plans: the chosen one, two picked at random (one with 2 kB of memory, so that everything spills), and the query as written. The test also fails if a kind of plan node was not exercised.
+- The worst plan in the benchmark is the most expensive one that the optimizer itself considers, not an artificial one. Plans that run for more than 60 seconds are stopped and reported as such.

@@ -1,6 +1,8 @@
 package exec
 
 import (
+	"fmt"
+
 	"github.com/HemangDulange/latchdb/internal/pgerr"
 	"github.com/HemangDulange/latchdb/internal/plan"
 	"github.com/HemangDulange/latchdb/internal/sql"
@@ -92,21 +94,34 @@ type group struct {
 	states []aggState
 }
 
+// hashAgg groups rows in a hash table. When the table is full, rows of groups
+// that are already in it are still added there. Rows of other groups are divided
+// by the hash of their key into files, which are handled afterwards, one by one.
 type hashAgg struct {
-	c      *Context
-	n      *plan.HashAgg
-	in     operator
-	keys   []plan.Eval
-	args   []plan.Eval // nil for count(*)
-	table  map[string]*group
-	groups []*group // in order of appearance
-	at     int
-	row    Row
-	buf    []byte
+	c        *Context
+	n        *plan.HashAgg
+	in       operator
+	keys     []plan.Eval
+	args     []plan.Eval // nil for count(*)
+	table    map[string]*group
+	groups   []*group // in order of appearance
+	at       int
+	row      Row
+	buf      []byte
+	distinct []byte
+	todo     []aggPart
+	cur      *rowFile
+	parts    int
+	width    int // columns of the input
+}
+
+type aggPart struct {
+	f     *rowFile
+	depth int
 }
 
 func newHashAgg(c *Context, n *plan.HashAgg) operator {
-	h := &hashAgg{c: c, n: n, in: c.build(n.In), row: make(Row, len(n.Cols))}
+	h := &hashAgg{c: c, n: n, in: c.build(n.In), row: make(Row, len(n.Cols)), width: len(n.In.Base().Cols)}
 	l := layout(n.In)
 	for _, g := range n.Groups {
 		h.keys = append(h.keys, plan.Compile(g.X, l))
@@ -122,14 +137,27 @@ func newHashAgg(c *Context, n *plan.HashAgg) operator {
 }
 
 func (h *hashAgg) Open() error {
-	h.table, h.groups, h.at = map[string]*group{}, nil, 0
+	h.release()
 	if err := h.in.Open(); err != nil {
 		return err
 	}
+	if err := h.fill(h.in.Next, 0); err != nil {
+		return err
+	}
+	if len(h.keys) == 0 && len(h.groups) == 0 { // aggregates over no rows still give one
+		h.groups = append(h.groups, &group{nil, make([]aggState, len(h.args))})
+	}
+	return nil
+}
+
+// fill groups the rows of one source.
+func (h *hashAgg) fill(next func() (Row, error), depth int) error {
+	h.table, h.groups, h.at = map[string]*group{}, nil, 0
+	mem := 0
 	keys := make(Row, len(h.keys))
-	var distinct []byte
+	var files []*rowFile
 	for {
-		r, err := h.in.Next()
+		r, err := next()
 		if err != nil {
 			return err
 		}
@@ -145,9 +173,28 @@ func (h *hashAgg) Open() error {
 		}
 		g := h.table[string(h.buf)]
 		if g == nil {
+			if mem > h.c.Plan.WorkMem && depth < maxDepth && len(h.keys) > 0 {
+				if files == nil {
+					for range partitions {
+						f, err := h.c.Temp.create()
+						if err != nil {
+							return err
+						}
+						files = append(files, f)
+						h.todo = append(h.todo, aggPart{f, depth + 1})
+					}
+					h.parts += partitions
+					h.c.note(h.n, fmt.Sprintf("Partitions: %d on disk", h.parts))
+				}
+				if err := files[partitionOf(h.buf, depth)].add(r); err != nil {
+					return err
+				}
+				continue
+			}
 			g = &group{copyRow(keys), make([]aggState, len(h.args))}
 			h.table[string(h.buf)] = g
 			h.groups = append(h.groups, g)
+			mem += rowSize(keys) + 2*len(h.buf) + 120*len(h.args) + 64
 		}
 		for i, e := range h.args {
 			v := sql.Null
@@ -156,20 +203,43 @@ func (h *hashAgg) Open() error {
 					return err
 				}
 			}
-			if err := g.states[i].add(h.n.Aggs[i], v, &distinct); err != nil {
+			st := &g.states[i]
+			mem -= st.bytes
+			if err := st.add(h.n.Aggs[i], v, &h.distinct); err != nil {
 				return err
 			}
+			mem += st.bytes
 		}
 	}
-	if len(h.keys) == 0 && len(h.groups) == 0 { // aggregates over no rows still give one
-		h.groups = append(h.groups, &group{nil, make([]aggState, len(h.args))})
+	if h.parts == 0 {
+		h.c.note(h.n, "Memory: "+kb(int64(mem)))
 	}
 	return nil
 }
 
 func (h *hashAgg) Next() (Row, error) {
-	if h.at == len(h.groups) {
-		return nil, nil
+	for h.at == len(h.groups) {
+		h.cur.remove()
+		if h.cur = nil; len(h.todo) == 0 {
+			return nil, nil
+		}
+		p := h.todo[len(h.todo)-1]
+		h.todo = h.todo[:len(h.todo)-1]
+		h.cur = p.f
+		r, err := p.f.reader()
+		if err != nil {
+			return nil, err
+		}
+		row := make(Row, h.width)
+		err = h.fill(func() (Row, error) {
+			if ok, err := r.next(row); !ok || err != nil {
+				return nil, err
+			}
+			return row, nil
+		}, p.depth)
+		if err != nil {
+			return nil, err
+		}
 	}
 	g := h.groups[h.at]
 	h.at++
@@ -180,7 +250,15 @@ func (h *hashAgg) Next() (Row, error) {
 	return h.row, nil
 }
 
+func (h *hashAgg) release() {
+	h.cur.remove()
+	for _, p := range h.todo {
+		p.f.remove()
+	}
+	h.cur, h.todo, h.table, h.groups, h.at, h.parts = nil, nil, nil, nil, 0, 0
+}
+
 func (h *hashAgg) Close() {
-	h.table, h.groups = nil, nil
+	h.release()
 	h.in.Close()
 }

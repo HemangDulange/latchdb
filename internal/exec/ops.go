@@ -3,7 +3,6 @@ package exec
 import (
 	"encoding/binary"
 	"math"
-	"sort"
 
 	"github.com/HemangDulange/latchdb/internal/pgerr"
 	"github.com/HemangDulange/latchdb/internal/plan"
@@ -242,50 +241,6 @@ func compareBy(keys []sortKey, a, b Row) int {
 		}
 	}
 	return 0
-}
-
-type sorter struct {
-	c    *Context
-	in   operator
-	keys []sortKey
-	rows []Row
-	at   int
-}
-
-func newSort(c *Context, n *plan.Sort) operator {
-	return &sorter{c: c, in: c.build(n.In), keys: sortKeys(n.Keys, layout(n.In))}
-}
-
-func (s *sorter) Open() error {
-	s.rows, s.at = s.rows[:0], 0
-	if err := s.in.Open(); err != nil {
-		return err
-	}
-	for {
-		r, err := s.in.Next()
-		if err != nil {
-			return err
-		}
-		if r == nil {
-			break
-		}
-		s.rows = append(s.rows, copyRow(r))
-	}
-	sort.SliceStable(s.rows, func(i, j int) bool { return compareBy(s.keys, s.rows[i], s.rows[j]) < 0 })
-	return nil
-}
-
-func (s *sorter) Next() (Row, error) {
-	if s.at == len(s.rows) {
-		return nil, nil
-	}
-	s.at++
-	return s.rows[s.at-1], nil
-}
-
-func (s *sorter) Close() {
-	s.rows = nil
-	s.in.Close()
 }
 
 type limit struct {

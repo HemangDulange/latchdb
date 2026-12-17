@@ -31,6 +31,7 @@ type Context struct {
 	View  txn.View
 	Plan  *plan.Plan
 	Stats []NodeStats // filled in if not nil, one per node
+	Temp  *Temp       // where to put rows that do not fit in memory
 	// Canceled, if set, is polled; a true result ends the query.
 	Canceled func() bool
 
@@ -42,7 +43,7 @@ type Context struct {
 // Start prepares to run a plan. Now is the start of the transaction in
 // microseconds.
 func (c *Context) Start(now int64) {
-	c.env = &plan.Env{Outer: make([]sql.Datum, c.Plan.NumIDs), Now: now, Subquery: c.subquery}
+	c.env = &plan.Env{Outer: make([]sql.Datum, c.Plan.Slots), Now: now, Subquery: c.subquery}
 	c.subs = map[plan.Node]*subState{}
 }
 
@@ -68,6 +69,12 @@ func (c *Context) build(n plan.Node) operator {
 		op = &filter{c: c, in: c.build(n.In), cond: plan.Compile(n.Cond, layout(n.In))}
 	case *plan.Project:
 		op = newProject(c, n)
+	case *plan.IndexScan:
+		op = newIndexScan(c, n)
+	case *plan.HashJoin:
+		op = newHashJoin(c, n)
+	case *plan.MergeJoin:
+		op = newMergeJoin(c, n)
 	case *plan.NestLoop:
 		op = newNestLoop(c, n)
 	case *plan.Sort:

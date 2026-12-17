@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -437,9 +438,34 @@ func latchRows(s *Session, q string) ([]string, error) {
 	return out, nil
 }
 
+// coverage counts which plan nodes were used, so that the test can tell whether
+// the plans it compared were really different.
+type coverage struct {
+	sync.Mutex
+	nodes   map[string]int
+	spilled int64
+}
+
+func (c *coverage) watch(e *Engine) {
+	e.onPlan = func(p *plan.Plan) {
+		c.Lock()
+		defer c.Unlock()
+		for _, line := range p.Explain(nil) {
+			line = strings.TrimLeft(line, " ->")
+			if i := strings.Index(line, "  (cost="); i > 0 {
+				line = line[:i]
+				for _, cut := range []string{" on ", " using "} {
+					line, _, _ = strings.Cut(line, cut)
+				}
+				c.nodes[line]++
+			}
+		}
+	}
+}
+
 // compareWithSQLite runs queries over one random set of tables. It returns the
 // number of queries that gave at least one row.
-func compareWithSQLite(t *testing.T, seed uint64, queries int, opts ...plan.Options) (nonEmpty int) {
+func compareWithSQLite(t *testing.T, seed uint64, queries int, cov *coverage) (nonEmpty int) {
 	t.Helper()
 	g := &gen{rng: testseed.Rand(seed)}
 	ref, err := sql.Open("sqlite", ":memory:")
@@ -463,9 +489,15 @@ func compareWithSQLite(t *testing.T, seed uint64, queries int, opts ...plan.Opti
 	if g.rng.IntN(3) > 0 {
 		run(t, s, "ANALYZE")
 	}
-	if len(opts) == 0 {
-		opts = []plan.Options{{}}
-	}
+	cov.watch(s.e)
+	// Besides the chosen plan, try one picked at random, one with very little
+	// memory, and the query run as written.
+	opts := []plan.Options{{}, {Random: g.rng}, {Random: g.rng, WorkMem: 2000}, {Naive: true}}
+	defer func() {
+		cov.Lock()
+		cov.spilled += s.e.temp.Written()
+		cov.Unlock()
+	}()
 	for range queries {
 		q, ordered := g.query()
 		want, err := sqliteRows(ref, q)
@@ -506,18 +538,19 @@ func clip(rows []string) string {
 // TestAgainstSQLite compares the results of random queries over random data.
 func TestAgainstSQLite(t *testing.T) {
 	seed := testseed.Get(t)
-	total := 30000
+	total := 30000 // each with four different plans
 	if testseed.Race {
-		total = 2000
+		total = 1500
 	}
 	const perDB, parts = 100, 4
 	var nonEmpty atomic.Int64
+	cov := &coverage{nodes: map[string]int{}}
 	t.Run("parts", func(t *testing.T) {
 		for p := range parts {
 			t.Run(strconv.Itoa(p), func(t *testing.T) {
 				t.Parallel()
 				for i := p; i < total/perDB; i += parts {
-					nonEmpty.Add(int64(compareWithSQLite(t, seed+uint64(i), perDB)))
+					nonEmpty.Add(int64(compareWithSQLite(t, seed+uint64(i), perDB, cov)))
 				}
 			})
 		}
@@ -526,6 +559,20 @@ func TestAgainstSQLite(t *testing.T) {
 		return
 	}
 	t.Logf("%d queries agree with SQLite, %d of them with a non-empty result", total, nonEmpty.Load())
+	t.Logf("plan nodes: %v, %d bytes spilled", cov.nodes, cov.spilled)
+	if testseed.Race {
+		return // the smaller run is too small for the checks of variety below
+	}
+	for _, want := range []string{"Seq Scan", "Index Scan", "Index Scan Backward", "Nested Loop", "Nested Loop Left Join", "Nested Loop Semi Join",
+		"Nested Loop Anti Join", "Hash Join", "Hash Left Join", "Hash Semi Join", "Hash Anti Join", "Merge Join", "Merge Left Join",
+		"Sort", "HashAggregate", "HashAggregate (distinct)", "Aggregate", "Limit", "Materialize"} {
+		if cov.nodes[want] < 20 {
+			t.Errorf("only %d plans had a %s", cov.nodes[want], want)
+		}
+	}
+	if cov.spilled == 0 {
+		t.Error("nothing was ever written to temporary files")
+	}
 	if nonEmpty.Load() < int64(total)/2 {
 		t.Fatal("too many empty results to mean much")
 	}
@@ -535,6 +582,6 @@ func TestAgainstSQLite(t *testing.T) {
 func TestSQLiteRegressions(t *testing.T) {
 	for _, seed := range []uint64{1} {
 		testseed.Announce(t, seed)
-		compareWithSQLite(t, seed, 100)
+		compareWithSQLite(t, seed, 100, &coverage{nodes: map[string]int{}})
 	}
 }

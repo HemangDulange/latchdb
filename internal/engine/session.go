@@ -351,7 +351,10 @@ func orEmpty(v []sql.Datum) []sql.Datum {
 }
 
 func (s *Session) context(p *plan.Plan) *exec.Context {
-	c := &exec.Context{View: s.tx.View(), Plan: p, Canceled: s.Canceled}
+	if s.e.onPlan != nil {
+		s.e.onPlan(p)
+	}
+	c := &exec.Context{View: s.tx.View(), Plan: p, Temp: s.e.temp, Canceled: s.Canceled}
 	c.Start(s.start)
 	return c
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/HemangDulange/latchdb/internal/catalog"
+	"github.com/HemangDulange/latchdb/internal/exec"
 	"github.com/HemangDulange/latchdb/internal/plan"
 	"github.com/HemangDulange/latchdb/internal/txn"
 	"github.com/HemangDulange/latchdb/internal/vfs"
@@ -28,6 +29,9 @@ type Engine struct {
 	cat   atomic.Pointer[catalog.Catalog]
 	load  sync.Mutex
 	plans atomic.Pointer[plan.Options]
+	temp  *exec.Temp
+	// onPlan, if set, sees every plan before it runs; for tests.
+	onPlan func(*plan.Plan)
 }
 
 // Open opens the database in a directory, creating or recovering it as needed.
@@ -43,6 +47,9 @@ func Open(fsys vfs.FS, opts Options) (*Engine, txn.Recovery, error) {
 	e := &Engine{DB: db, opts: opts}
 	e.plans.Store(&opts.Plan)
 	cat, err := e.Catalog()
+	if err == nil {
+		e.temp, err = exec.NewTemp(fsys)
+	}
 	if err == nil {
 		_, err = cat.RemoveOrphans(db)
 	}

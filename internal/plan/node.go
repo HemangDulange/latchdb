@@ -13,10 +13,12 @@ type Node interface {
 
 // Info is what all nodes have in common.
 type Info struct {
-	Cols []ColID
-	Rows float64 // estimated number of rows
-	Cost float64 // estimated cost of producing all rows, inputs included
-	Num  int     // position in the plan, for statistics
+	Cols  []ColID
+	Rows  float64   // estimated number of rows
+	Start float64   // estimated cost before the first row
+	Cost  float64   // estimated cost of producing all rows, inputs included
+	Order []SortKey // how the rows are sorted, if at all
+	Num   int       // position in the plan, for statistics
 }
 
 // Base implements Node.
@@ -155,6 +157,8 @@ type Binding struct{ From, As ColID }
 // Plan is a complete plan of a statement.
 type Plan struct {
 	*Bound
-	Root  Node
-	Nodes int // number of nodes, subqueries included
+	Root    Node
+	Nodes   int // number of nodes, subqueries included
+	Slots   int // column numbers are below this
+	WorkMem int
 }
