@@ -408,7 +408,13 @@ func TestTreeConcurrent(t *testing.T) {
 		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
 			_, _, tree := newTree(t, seed, 96)
 			const workers, span, rounds = 8, 1500, 15000
-			key := func(i int) []byte { // worker and permanent keys interleave
+			key := func(i int) []byte {
+				// Keys of all workers interleave. The short ones do so in blocks of
+				// 500, so that a single worker can empty a page.
+				if !long {
+					w, n := i%(workers+1), i/(workers+1)
+					i = (n/500*(workers+1)+w)*500 + n%500
+				}
 				k := AppendInt(nil, int64(i), false)
 				if long {
 					k = append(bytes.Repeat([]byte{'x'}, i*31%700), k...)

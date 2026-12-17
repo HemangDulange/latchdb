@@ -326,8 +326,8 @@ func (p Page) CheckLayout() error {
 	live := 0
 	for i := range count {
 		off, n := p.slot(i)
-		if off == 0 {
-			continue
+		if off == 0 || n == 0 && off <= PageSize {
+			continue // an empty cell takes no space, so its position does not matter
 		}
 		if off < upper || off+n > PageSize {
 			return fmt.Errorf("slot %d points to %d+%d, outside the cell area", i, off, n)

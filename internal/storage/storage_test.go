@@ -272,8 +272,21 @@ func TestPoolLimits(t *testing.T) {
 }
 
 // TestHeapModel compares a heap with a map, reopening it now and then.
-func TestHeapModel(t *testing.T) {
-	seed := testseed.Get(t)
+func TestHeapModel(t *testing.T) { heapModel(t, testseed.Get(t)) }
+
+// TestHeapModelRegressions replays seeds that once failed.
+func TestHeapModelRegressions(t *testing.T) {
+	for _, seed := range []uint64{
+		// The layout check did not expect tuples without any bytes.
+		2054774327545292540,
+	} {
+		testseed.Announce(t, seed)
+		heapModel(t, seed)
+	}
+}
+
+func heapModel(t *testing.T, seed uint64) {
+	t.Helper()
 	rng := testseed.Rand(seed)
 	sim, pool := newPool(t, seed, 16)
 	h, err := CreateHeap(pool, 1)
