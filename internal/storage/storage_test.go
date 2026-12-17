@@ -457,3 +457,44 @@ func TestHeapConcurrent(t *testing.T) {
 		t.Fatalf("heap has %d tuples, want %d: %v", n, total, err)
 	}
 }
+
+// TestHeapSecondMapPage fills more pages than one free-space map page covers.
+func TestHeapSecondMapPage(t *testing.T) {
+	_, pool := newPool(t, 1, 64)
+	h, err := CreateHeap(pool, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, MaxTuple-100)
+	const n = fsmSpan + 5
+	for i := range n {
+		binary.LittleEndian.PutUint32(data, uint32(i))
+		rid, err := h.Insert(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i >= fsmSpan && rid.Page <= fsmSpan+2 {
+			t.Fatalf("tuple %d went to %v", i, rid)
+		}
+	}
+	if got, err := h.Check(); err != nil || got != n {
+		t.Fatalf("%d tuples: %v", got, err)
+	}
+	s, i := h.Scan(), 0
+	for ; s.Next(); i++ {
+		if got := binary.LittleEndian.Uint32(s.Tuple()); got != uint32(i) {
+			t.Fatalf("tuple %d holds %d", i, got)
+		}
+	}
+	if i != n || s.Err() != nil {
+		t.Fatalf("scan saw %d: %v", i, s.Err())
+	}
+	last := RID{fsmSpan + 4, 0}
+	if err := h.Delete(last); err != nil {
+		t.Fatal(err)
+	}
+	h.setTarget(0)
+	if rid, err := h.Insert(data); err != nil || rid != last {
+		t.Fatalf("freed page in the second group was not reused: %v %v", rid, err)
+	}
+}
