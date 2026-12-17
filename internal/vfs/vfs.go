@@ -21,6 +21,11 @@ var ErrCrashed = errors.New("vfs: the simulated disk has lost power")
 // ErrInjected is the error returned by faults that a test asked for.
 var ErrInjected = errors.New("vfs: injected fault")
 
+// ErrOpen is returned by the simulated disk when a file is removed or renamed
+// while it is open. Unix allows that and Windows does not, so LatchDB never does
+// it, and the simulated disk makes sure of that on every system.
+var ErrOpen = errors.New("vfs: file is still open")
+
 // File is an open file. All methods may be called concurrently.
 type File interface {
 	io.ReaderAt
@@ -38,8 +43,9 @@ type File interface {
 type FS interface {
 	// Open opens a file for reading and writing, creating it if create is set.
 	Open(name string, create bool) (File, error)
+	// Remove deletes a file, which must not be open.
 	Remove(name string) error
-	// Rename atomically replaces newName with oldName.
+	// Rename atomically replaces newName with oldName. Neither may be open.
 	Rename(oldName, newName string) error
 	// List returns the names of all files in sorted order.
 	List() ([]string, error)

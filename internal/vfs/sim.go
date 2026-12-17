@@ -57,6 +57,7 @@ type inode struct {
 	live    []byte
 	disk    []byte
 	pending []diskOp
+	open    int // handles opened since the last restart and not closed
 }
 
 // diskOp is a write of data at off or, if truncate is set, a resize to off.
@@ -175,6 +176,7 @@ func (s *Sim) Restart() CrashReport {
 		n := seen[id]
 		n.settle(s.rng, &rep)
 		n.live = append([]byte(nil), n.disk...)
+		n.open = 0
 	}
 
 	s.names = make(map[string]*inode, len(s.durable))
@@ -334,6 +336,7 @@ func (s *Sim) Open(name string, create bool) (File, error) {
 			return nil, ErrCrashed
 		}
 	}
+	n.open++
 	return &simFile{s: s, n: n, epoch: s.epoch}, nil
 }
 
@@ -349,8 +352,12 @@ func (s *Sim) Remove(name string) error {
 	if s.crashed {
 		return ErrCrashed
 	}
-	if _, ok := s.names[name]; !ok {
+	n, ok := s.names[name]
+	if !ok {
 		return fmt.Errorf("remove %s: %w", name, ErrNotExist)
+	}
+	if n.open > 0 {
+		return fmt.Errorf("remove %s: %w", name, ErrOpen)
 	}
 	s.changeName(nameOp{name: name})
 	if s.step() {
@@ -375,6 +382,9 @@ func (s *Sim) Rename(oldName, newName string) error {
 	}
 	if oldName == newName {
 		return nil
+	}
+	if over := s.names[newName]; n.open > 0 || over != nil && over.open > 0 {
+		return fmt.Errorf("rename %s to %s: %w", oldName, newName, ErrOpen)
 	}
 	s.changeName(nameOp{name: newName, node: n, remove: oldName})
 	if s.step() {
@@ -545,6 +555,9 @@ func (f *simFile) Sync() error {
 func (f *simFile) Close() error {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	if !f.closed && f.epoch == f.s.epoch {
+		f.n.open--
+	}
 	f.closed = true
 	return nil
 }

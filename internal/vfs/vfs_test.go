@@ -51,8 +51,12 @@ func TestConformance(t *testing.T) {
 					model[to] = data
 					continue
 				}
-				if _, err := fsys.Open(name, false); exists != (err == nil) {
+				if f, err := fsys.Open(name, false); exists != (err == nil) {
 					t.Fatalf("open %s: exists=%v err=%v", name, exists, err)
+				} else if err == nil {
+					if err := f.Close(); err != nil {
+						t.Fatal(err)
+					}
 				}
 				f, err := fsys.Open(name, true)
 				if err != nil {
@@ -290,5 +294,43 @@ func TestSimFailedSyncLosesData(t *testing.T) {
 	}
 	if !lost {
 		t.Fatal("retrying a failed sync always saved the data, which real systems do not promise")
+	}
+}
+
+// TestSimRefusesToRemoveOpenFiles checks that the simulated disk is as strict as
+// Windows, also after a restart.
+func TestSimRefusesToRemoveOpenFiles(t *testing.T) {
+	s := NewSim(1)
+	open := func(name string) File {
+		f, err := s.Open(name, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	a, again, b := open("a"), open("a"), open("b")
+	if err := s.SyncDir(); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.Close()
+	_ = a.Close() // counts once
+	if err := s.Remove("a"); !errors.Is(err, ErrOpen) {
+		t.Fatalf("removed an open file: %v", err)
+	}
+	_ = again.Close()
+	if err := s.Rename("a", "b"); !errors.Is(err, ErrOpen) {
+		t.Fatalf("replaced an open file: %v", err)
+	}
+	s.Restart() // the program is gone, and its open files with it
+	now := open("b")
+	_ = b.Close() // a handle from before does not count
+	if err := s.Remove("b"); !errors.Is(err, ErrOpen) {
+		t.Fatalf("removed an open file: %v", err)
+	}
+	_ = now.Close()
+	for _, name := range []string{"a", "b"} {
+		if err := s.Remove(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -113,3 +113,4 @@ One line each: what was chosen, and why.
 - The release also contains the crash lab as a single file, which is useful without a network.
 - The release is built on Windows, so that the workflow can run the program before it publishes it.
 - The demo GIF is filmed by `web/scripts/demo.mjs`, so it can be made again when the page changes.
+- Windows refuses to delete an open file. The first run there failed because a test left one open. The simulated disk now refuses it too, so the crash tests prove on every system that the engine closes files first.
