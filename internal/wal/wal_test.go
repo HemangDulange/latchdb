@@ -144,3 +144,19 @@ func TestControlSurvivesTornWrite(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+// BenchmarkAppendChange encodes a typical change: a new tuple in a heap page
+// touches the header, a slot and some bytes near the end.
+func BenchmarkAppendChange(b *testing.B) {
+	old := make(storage.Page, storage.PageSize)
+	old.Init(storage.PageHeap)
+	for old.Room() > 4000 {
+		old.AddTuple(bytes.Repeat([]byte{7}, 60))
+	}
+	page := append(storage.Page(nil), old...)
+	page.AddTuple(bytes.Repeat([]byte{9}, 60))
+	var buf []byte
+	for b.Loop() {
+		buf = appendChange(buf[:0], storage.PageID{File: 1, No: 2}, page, old, false)
+	}
+}

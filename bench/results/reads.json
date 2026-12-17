@@ -1,0 +1,18 @@
+{
+  "Machine": {
+    "Date": "2026-12-17",
+    "CPU": "Intel(R) Xeon(R) Processor",
+    "OS": "linux/amd64",
+    "Go": "go1.24.7",
+    "Cores": 2
+  },
+  "Result": {
+    "LookupsPerSec": 112981.48299643582,
+    "LookupP50": 7.628,
+    "LookupP99": 36.098,
+    "RangeMs": 3.189,
+    "ScanMs": 9.576,
+    "JoinMs": 26.575,
+    "SortMs": 211.726
+  }
+}

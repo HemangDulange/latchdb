@@ -1,0 +1,25 @@
+# go test -run xxx -bench AppendChange -count 5 ./internal/wal
+# before: compares every word of a page
+goos: linux
+goarch: amd64
+pkg: github.com/HemangDulange/latchdb/internal/wal
+cpu: Intel(R) Xeon(R) Processor
+BenchmarkAppendChange-2   	  424549	      2860 ns/op
+BenchmarkAppendChange-2   	  418087	      2976 ns/op
+BenchmarkAppendChange-2   	  430186	      2821 ns/op
+BenchmarkAppendChange-2   	  413682	      2908 ns/op
+BenchmarkAppendChange-2   	  395180	      2878 ns/op
+PASS
+ok  	github.com/HemangDulange/latchdb/internal/wal	6.018s
+# after: skips unchanged 256-byte blocks
+goos: linux
+goarch: amd64
+pkg: github.com/HemangDulange/latchdb/internal/wal
+cpu: Intel(R) Xeon(R) Processor
+BenchmarkAppendChange-2   	 2346331	       513.1 ns/op
+BenchmarkAppendChange-2   	 2386082	       511.2 ns/op
+BenchmarkAppendChange-2   	 2346570	       508.5 ns/op
+BenchmarkAppendChange-2   	 2405925	       502.4 ns/op
+BenchmarkAppendChange-2   	 2353410	       508.5 ns/op
+PASS
+ok  	github.com/HemangDulange/latchdb/internal/wal	6.030s

@@ -10,10 +10,10 @@
     {
       "Name": "point lookup",
       "Query": "SELECT * FROM items WHERE id = 12345",
-      "ChosenMs": 0.012,
-      "WorstMs": 1.415,
+      "ChosenMs": 0.013,
+      "WorstMs": 1.441,
       "WorstTimedOut": false,
-      "Speedup": 117.91666666666667,
+      "Speedup": 110.84615384615385,
       "ChosenPlan": [
         "Index Scan using items_pkey on items  (cost=2.12 rows=1)",
         "  Index Cond: (items.id = 12345)"
@@ -27,9 +27,9 @@
       "Name": "orders of one customer",
       "Query": "SELECT count(*), sum(i.price) FROM customers c JOIN orders o ON o.customer = c.id JOIN items i ON i.order_id = o.id WHERE c.id = 42",
       "ChosenMs": 0.154,
-      "WorstMs": 4666.991,
+      "WorstMs": 4523.671,
       "WorstTimedOut": false,
-      "Speedup": 30305.136363636364,
+      "Speedup": 29374.487012987014,
       "ChosenPlan": [
         "Aggregate  (cost=105.75 rows=1)",
         "  Aggregates: count(*), sum(i.price)",
@@ -59,10 +59,10 @@
     {
       "Name": "three-way join by city",
       "Query": "SELECT c.city, sum(i.price) FROM customers c JOIN orders o ON o.customer = c.id JOIN items i ON i.order_id = o.id WHERE c.city = 7 GROUP BY c.city",
-      "ChosenMs": 3.217,
-      "WorstMs": 60000.032,
+      "ChosenMs": 3.354,
+      "WorstMs": 60000.078,
       "WorstTimedOut": true,
-      "Speedup": 18650.92695057507,
+      "Speedup": 17889.11091234347,
       "ChosenPlan": [
         "HashAggregate  (cost=736.75 rows=50)",
         "  Group Key: c.city",
@@ -94,10 +94,10 @@
     {
       "Name": "full three-way join",
       "Query": "SELECT count(*), sum(i.price) FROM customers c JOIN orders o ON o.customer = c.id JOIN items i ON i.order_id = o.id",
-      "ChosenMs": 6.221,
-      "WorstMs": 60000.032,
+      "ChosenMs": 6.446,
+      "WorstMs": 60000.036,
       "WorstTimedOut": true,
-      "Speedup": 9644.756791512618,
+      "Speedup": 9308.103630158239,
       "ChosenPlan": [
         "Aggregate  (cost=1407.51 rows=1)",
         "  Aggregates: count(*), sum(i.price)",
@@ -125,10 +125,10 @@
     {
       "Name": "latest ten",
       "Query": "SELECT id, price FROM items ORDER BY id DESC LIMIT 10",
-      "ChosenMs": 0.015,
-      "WorstMs": 3.082,
+      "ChosenMs": 0.011,
+      "WorstMs": 3.019,
       "WorstTimedOut": false,
-      "Speedup": 205.46666666666667,
+      "Speedup": 274.4545454545455,
       "ChosenPlan": [
         "Limit  (cost=0.30 rows=10)",
         "  -\u003e  Index Scan Backward using items_pkey on items  (cost=613.10 rows=30000)"

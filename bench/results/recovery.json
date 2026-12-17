@@ -1,0 +1,35 @@
+{
+  "Machine": {
+    "Date": "2026-12-17",
+    "CPU": "Intel(R) Xeon(R) Processor",
+    "OS": "linux/amd64",
+    "Go": "go1.24.7",
+    "Cores": 2
+  },
+  "Result": [
+    {
+      "LogMB": 10.109925270080566,
+      "Records": 88182,
+      "RecoveryMs": 92.608,
+      "Rows": 44000
+    },
+    {
+      "LogMB": 50.09729862213135,
+      "Records": 436854,
+      "RecoveryMs": 406.346,
+      "Rows": 218000
+    },
+    {
+      "LogMB": 100.12056541442871,
+      "Records": 871692,
+      "RecoveryMs": 723.737,
+      "Rows": 435000
+    },
+    {
+      "LogMB": 200.0067720413208,
+      "Records": 1739365,
+      "RecoveryMs": 1436.052,
+      "Rows": 868000
+    }
+  ]
+}

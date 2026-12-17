@@ -1,0 +1,35 @@
+{
+  "Machine": {
+    "Date": "2026-12-17",
+    "CPU": "Intel(R) Xeon(R) Processor",
+    "OS": "linux/amd64",
+    "Go": "go1.24.7",
+    "Cores": 2
+  },
+  "Result": {
+    "Version": "3.50.4",
+    "Commits": [
+      {
+        "Clients": 1,
+        "CommitsPerSec": 17332.74463089577
+      },
+      {
+        "Clients": 8,
+        "CommitsPerSec": 15600.511909745692
+      },
+      {
+        "Clients": 32,
+        "CommitsPerSec": 14786.693170765013
+      }
+    ],
+    "Reads": {
+      "LookupsPerSec": 117833.69865995462,
+      "LookupP50": 7.491,
+      "LookupP99": 30.168,
+      "RangeMs": 3.003,
+      "ScanMs": 12.268,
+      "JoinMs": 219.744,
+      "SortMs": 430.808
+    }
+  }
+}

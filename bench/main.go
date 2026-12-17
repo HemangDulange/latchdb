@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strings"
 	"time"
 )
@@ -58,12 +59,26 @@ var benchmarks = []struct {
 	name string
 	run  func() (any, error)
 }{
+	{"commits", benchCommits},
+	{"reads", benchReads},
+	{"recovery", benchRecovery},
 	{"plans", plans},
 }
 
 func main() {
 	only := flag.String("only", "", "run only these benchmarks, separated by commas")
+	profile := flag.String("cpuprofile", "", "write a CPU profile to this file")
 	flag.Parse()
+	if *profile != "" {
+		f, err := os.Create(*profile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := pprof.StartCPUProfile(f); err != nil {
+			log.Fatal(err)
+		}
+		defer pprof.StopCPUProfile()
+	}
 	if _, err := os.Stat(filepath.Join("bench", "results")); err != nil {
 		log.Fatal("run this from the root of the repository: ", err)
 	}

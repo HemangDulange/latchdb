@@ -6,6 +6,7 @@
 package wal
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -105,6 +106,10 @@ type Record struct {
 	Changes    []Change
 }
 
+// diffBlock is the size of the blocks that are compared at once. It divides the
+// page size.
+const diffBlock = 256
+
 var zeroPage = make(storage.Page, storage.PageSize)
 
 // The page checksum and LSN are not logged: redo sets them itself.
@@ -134,6 +139,11 @@ func appendChange(b []byte, id storage.PageID, page, old storage.Page, full bool
 	// Ranges closer than 8 bytes are joined, as a new range costs 4 bytes.
 	from, to := -1, 0
 	for at := checksumEnd; at < storage.PageSize; {
+		// Most of a page is unchanged, so skip whole blocks where possible.
+		if at%diffBlock == 0 && bytes.Equal(page[at:at+diffBlock], old[at:at+diffBlock]) {
+			at += diffBlock
+			continue
+		}
 		if at == lsnStart {
 			at = lsnEnd
 		}
