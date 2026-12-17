@@ -1151,6 +1151,12 @@ func TestRealDisk(t *testing.T) {
 			if err := k.db.Close(); err != nil {
 				t.Fatal(err)
 			}
+			continue
 		}
+		// Windows cannot delete the directory while these files are open.
+		t.Cleanup(func() {
+			_ = k.db.Log.Close()
+			_ = k.db.Store.Close()
+		})
 	}
 }
