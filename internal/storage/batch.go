@@ -1,6 +1,10 @@
 package storage
 
-import "slices"
+import (
+	"errors"
+	"fmt"
+	"slices"
+)
 
 // PageChange is one page of a committed batch.
 type PageChange struct {
@@ -41,13 +45,30 @@ type batchPage struct {
 // NewBatch starts a batch.
 func (p *Pool) NewBatch() *Batch { return &Batch{pool: p} }
 
+// ErrLatchedTwice means that a batch asked for a page it already holds. Intact
+// files never lead to that. In damaged ones, a page can be both in use and on
+// the free list, and waiting for its latch would never end.
+var ErrLatchedTwice = errors.New("page is already part of this change, so the file is damaged")
+
+// lock latches a pinned page that the batch does not hold yet.
+func (b *Batch) lock(f *Frame) error {
+	if b.find(f) >= 0 {
+		b.pool.Unpin(f)
+		return fmt.Errorf("page %v: %w", f.id, ErrLatchedTwice)
+	}
+	f.latch.Lock()
+	return nil
+}
+
 // Latch pins a page and latches it exclusively.
 func (b *Batch) Latch(id PageID) (*Frame, error) {
 	f, err := b.pool.Fetch(id)
 	if err != nil {
 		return nil, err
 	}
-	f.latch.Lock()
+	if err := b.lock(f); err != nil {
+		return nil, err
+	}
 	b.pages = append(b.pages, batchPage{f: f})
 	return f, nil
 }
@@ -59,7 +80,9 @@ func (b *Batch) New(id PageID) (*Frame, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.latch.Lock()
+	if err := b.lock(f); err != nil {
+		return nil, err
+	}
 	clear(f.page)
 	b.pages = append(b.pages, batchPage{f: f, fresh: true})
 	return f, nil

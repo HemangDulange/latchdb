@@ -114,3 +114,4 @@ One line each: what was chosen, and why.
 - The release is built on Windows, so that the workflow can run the program before it publishes it.
 - The demo GIF is filmed by `web/scripts/demo.mjs`, so it can be made again when the page changes.
 - Windows refuses to delete an open file. The first run there failed because a test left one open. The simulated disk now refuses it too, so the crash tests prove on every system that the engine closes files first.
+- A change that asks for a page it already holds gets an error instead of waiting for itself forever. Only damaged files lead there. GitHub's Ubuntu machine found it in the build without syncing; the seed is a regression test.

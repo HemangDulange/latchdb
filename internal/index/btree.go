@@ -176,10 +176,13 @@ restart:
 			}
 		}
 		var next *storage.Frame
-		if b != nil && l == level+1 {
-			next, err = b.Latch(t.id(child(p, i)))
+		if no := child(p, i); no == f.ID().No {
+			// Latching it a second time could wait forever.
+			err = fmt.Errorf("index %d is damaged: page %d is its own child", t.file, no)
+		} else if b != nil && l == level+1 {
+			next, err = b.Latch(t.id(no))
 		} else {
-			next, err = t.pool.RLatch(t.id(child(p, i)))
+			next, err = t.pool.RLatch(t.id(no))
 		}
 		t.pool.RUnlatch(f)
 		if err != nil {

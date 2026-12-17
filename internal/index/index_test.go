@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/HemangDulange/latchdb/internal/storage"
 	"github.com/HemangDulange/latchdb/internal/testseed"
@@ -647,5 +648,64 @@ func BenchmarkTreeScan(b *testing.B) {
 		if !c.Next() {
 			c = tree.Scan(Range{}, false)
 		}
+	}
+}
+
+// TestTreeDamaged damages a tree so that a page would be used for two things at
+// once. Every operation must end, and those that meet the damage must report it
+// and leave no latch or pin behind.
+func TestTreeDamaged(t *testing.T) {
+	key := func(i int) []byte { return append(AppendInt(nil, int64(i), false), bytes.Repeat([]byte{7}, 80)...) }
+	for _, c := range []struct {
+		name   string
+		keys   int // in the tree before the damage
+		page   storage.PageNo
+		damage func(storage.Page)
+	}{
+		{"new pages overlap used ones", 20, metaPage, func(p storage.Page) { p.SetWord(metaPages, 1) }},
+		{"a used page is on the free list", 20, metaPage, func(p storage.Page) { p.SetLink(rootPage) }},
+		{"a page is its own child", 500, rootPage, func(p storage.Page) { p.SetLink(rootPage) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, pool, tree := newTree(t, 1, 64)
+			for i := range c.keys {
+				if err := tree.Insert(key(i+1000), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b := pool.NewBatch()
+			f, err := b.Latch(tree.id(c.page))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.damage(b.Modify(f))
+			if err := b.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				var first error
+				for i := range 1000 {
+					if err := tree.Insert(key(1000-i), nil); err != nil && !errors.Is(err, ErrDuplicate) && first == nil {
+						first = err
+					}
+					_ = tree.Delete(key(i + 1000))
+				}
+				done <- first
+			}()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), "damaged") {
+					t.Fatalf("the damage was not reported: %v", err)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("a thread waits for itself")
+			}
+			for _, f := range pool.Frames() {
+				if f.Pins != 0 {
+					t.Fatalf("frame left pinned: %+v", f)
+				}
+			}
+		})
 	}
 }

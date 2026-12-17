@@ -463,7 +463,7 @@ func TestCheckerNoticesMissingSync(t *testing.T) {
 		t.Skip("already in the build without syncs")
 	}
 	seed := testseed.Get(t)
-	cmd := exec.Command("go", "test", "-tags", "latchdb_nosync", "-run", "^TestCrashWithoutSync$", "-count=1", "-v", ".")
+	cmd := exec.Command("go", "test", "-tags", "latchdb_nosync", "-run", "^TestCrashWithoutSync$", "-count=1", "-timeout", "5m", "-v", ".")
 	cmd.Env = append(os.Environ(), testseed.EnvVar+"="+strconv.FormatUint(seed, 10))
 	out, err := cmd.CombinedOutput()
 	t.Logf("%s", out)
@@ -478,6 +478,11 @@ func TestCrashWithoutSync(t *testing.T) {
 		t.Skip("only meaningful with -tags latchdb_nosync")
 	}
 	seed := testseed.Get(t)
+	// This run damages an index in a way that once made a thread wait for a latch
+	// of its own. It must end, with a violation.
+	if _, _, err := runCrashes(11569316407035193751, 1, 1); !errors.Is(err, storage.ErrLatchedTwice) {
+		t.Fatalf("the damaged index was not reported: %v", err)
+	}
 	lost, example := 0, ""
 	const tries = 200
 	for i := range uint64(tries) {
