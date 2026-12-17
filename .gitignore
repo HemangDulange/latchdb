@@ -1,0 +1,6 @@
+*.exe
+*.bundle
+*.test
+*.prof
+node_modules/
+dist/
