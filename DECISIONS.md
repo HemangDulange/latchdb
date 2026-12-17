@@ -26,3 +26,18 @@ One line each: what was chosen, and why.
 - Pages split 90/10 at the right edge, so increasing keys fill pages well.
 - An index entry may be at most a quarter of a page (2034 bytes), which guarantees that one split makes enough room.
 - NULL sorts last in indexes, as in PostgreSQL.
+
+## Phase 2: durability
+- Log records hold byte-range differences of pages, computed by comparing before and after. One generic redo routine then covers every kind of change, and a B+tree split is one record with all its pages.
+- Redo takes every page from its full image in the log and never reads the old page, so torn pages need no special case.
+- The unused middle of a page is zeroed when its full image is logged, so that the image can leave it out without redo ending up with different bytes.
+- An LSN is segment number times segment size plus offset, and a record never crosses segments, so a reader always knows where to look.
+- Recovery cuts off everything behind the last valid record before writing new ones, because a stale record could later line up with a new one.
+- The log is synced once before redo starts: after a killed process the log may only be in the operating system's cache, and data pages must not overtake it.
+- A page is marked dirty before its change is logged, so a checkpoint starting in between cannot miss it.
+- Committing sets two bits in a commit-log page, and those bits travel in the commit record. Commit status thus needs no recovery code of its own.
+- Transaction numbers are 64 bits wide and reserved 1024 at a time, so there is no wraparound and no number is reused after a crash.
+- Any failed checkpoint stops the database, because a failed sync may have dropped writes. The crash harness found that a failed sync of the control file did not do so at first; its seeds are regression tests.
+- The free-space map is not logged. A torn map page fails its checksum and is rebuilt.
+- The build tag `latchdb_nosync` turns off log syncs. A test builds it and expects the crash harness to report lost commits.
+- `go test` does 20,000 single-threaded crash runs; under `-race` it does 2,000, because those harnesses have one thread each and the detector makes them ten times slower.

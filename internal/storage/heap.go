@@ -14,8 +14,9 @@ import (
 //	page 8002         free-space map for the next fsmSpan pages, and so on
 //
 // The map holds one byte per page: its free room divided by fsmUnit. The map is
-// only a hint. A wrong entry costs a wasted look at a page and is corrected
-// then, and a damaged map page is rebuilt from the pages it describes.
+// only a hint and changes to it are not logged. A wrong entry costs a wasted look
+// at a page and is corrected then, and a damaged map page is rebuilt from the
+// pages it describes.
 const (
 	fsmSpan = 8000
 	fsmUnit = 32
@@ -231,7 +232,8 @@ func (h *Heap) setRoom(n PageNo, room int) error {
 		return nil
 	}
 	b.Modify(f)[at] = c
-	return b.Commit()
+	b.CommitHint()
+	return nil
 }
 
 // rebuildMap recreates one map page from the pages it describes.
@@ -258,7 +260,8 @@ func (h *Heap) rebuildMap(m PageNo) error {
 	p := b.Modify(f)
 	p.Init(PageFSM)
 	copy(p[HeaderSize:], rooms[:])
-	return b.Commit()
+	b.CommitHint()
+	return nil
 }
 
 // tuple checks that an address points to a tuple on a latched page.

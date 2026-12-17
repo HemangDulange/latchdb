@@ -58,10 +58,12 @@ const (
 	PageTreeMeta
 	PageTree
 	PageFree
+	PageSystem
+	PageCommitLog
 )
 
 func (t PageType) String() string {
-	names := [...]string{"new", "heap-meta", "fsm", "heap", "btree-meta", "btree", "free"}
+	names := [...]string{"new", "heap-meta", "fsm", "heap", "btree-meta", "btree", "free", "system", "commit-log"}
 	if int(t) < len(names) {
 		return names[t]
 	}
@@ -148,6 +150,14 @@ func (p Page) Free() int { return p.gap() + p.garbage() }
 
 // Used returns the bytes taken by slots and live cells.
 func (p Page) Used() int { return Usable - p.Free() }
+
+// ClearGap zeroes the unused bytes between the slots and the cells, so that they
+// need not be logged.
+func (p Page) ClearGap() {
+	if t := p.Type(); t == PageHeap || t == PageTree {
+		clear(p[HeaderSize+SlotSize*p.NumSlots() : p.upper()])
+	}
+}
 
 // alloc takes n bytes from the cell area. The caller has checked that they fit.
 func (p Page) alloc(n int) int {

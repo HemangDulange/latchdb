@@ -48,6 +48,7 @@ type Pool struct {
 	// beforeWrite runs before a dirty page is written, with the page's LSN. The
 	// log uses it to enforce the write-ahead rule.
 	beforeWrite func(lsn uint64) error
+	logger      Logger
 	waitLimit   time.Duration
 
 	hits, misses, evictions, writes atomic.Int64
@@ -77,6 +78,10 @@ func (p *Pool) Size() int { return len(p.frames) }
 // SetBeforeWrite installs the hook that runs before a dirty page is written.
 // It must be called before the pool is shared.
 func (p *Pool) SetBeforeWrite(fn func(lsn uint64) error) { p.beforeWrite = fn }
+
+// SetLogger makes every batch that commits from now on write a log record. It
+// must be called before the pool is shared.
+func (p *Pool) SetLogger(l Logger) { p.logger = l }
 
 // Stats returns the pool's counters.
 func (p *Pool) Stats() PoolStats {

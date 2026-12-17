@@ -1,0 +1,185 @@
+package txn
+
+import (
+	"fmt"
+	"sync"
+
+	"github.com/HemangDulange/latchdb/internal/storage"
+	"github.com/HemangDulange/latchdb/internal/wal"
+)
+
+// XID numbers transactions that write. Numbers are never reused, and with 64
+// bits they do not run out.
+type XID uint64
+
+// Status is the outcome of a transaction as recorded in the commit log.
+type Status uint8
+
+// The outcomes. A transaction without an entry is in progress or, if the
+// database was restarted since, aborted.
+const (
+	Unknown Status = iota
+	Committed
+	Aborted
+)
+
+// Page 0 of the system file holds counters. The pages after it are the commit
+// log: two bits per transaction.
+const (
+	systemMagic = 0x4c444231 // "1BDL"
+
+	sysMagic    = 0 // words of page 0
+	sysFile     = 1 // next file number
+	sysXID      = 2 // transaction numbers below this may have been used (two words)
+	sysLogEnd   = 4 // pages in the file
+	xidsPerPage = storage.Usable * 4
+	// xidReserve is how many transaction numbers are set aside with one log
+	// record. After a crash the unused ones are skipped.
+	xidReserve = 1024
+)
+
+type sysState struct {
+	mu       sync.Mutex
+	next     XID // next transaction number
+	reserved XID // numbers below this are set aside
+}
+
+func sysPage(n storage.PageNo) storage.PageID { return storage.PageID{File: SystemFile, No: n} }
+
+func xidPlace(x XID) (page storage.PageNo, at int, shift uint) {
+	i := int(uint64(x) % uint64(xidsPerPage))
+	return storage.PageNo(uint64(x)/uint64(xidsPerPage)) + 1, storage.HeaderSize + i/4, uint(i%4) * 2
+}
+
+func (db *DB) createSystem() error {
+	if err := db.Store.Create(SystemFile); err != nil {
+		return err
+	}
+	b := db.Pool.NewBatch()
+	defer b.Abort()
+	f, err := b.New(sysPage(0))
+	if err != nil {
+		return err
+	}
+	p := b.Modify(f)
+	p.Init(storage.PageSystem)
+	p.SetWord(sysMagic, systemMagic)
+	p.SetWord(sysFile, uint32(FirstUserFile))
+	p.SetWord(sysXID, 1)
+	p.SetWord(sysLogEnd, 1)
+	if err := b.Commit(); err != nil {
+		return err
+	}
+	db.sys.next, db.sys.reserved = 1, 1
+	return nil
+}
+
+func (db *DB) openSystem() error {
+	f, err := db.Pool.RLatch(sysPage(0))
+	if err != nil {
+		return err
+	}
+	defer db.Pool.RUnlatch(f)
+	p := f.Page()
+	if p.Type() != storage.PageSystem || p.Word(sysMagic) != systemMagic {
+		return fmt.Errorf("file %d is not a system file", SystemFile)
+	}
+	x := XID(p.Word(sysXID)) | XID(p.Word(sysXID+1))<<32
+	db.sys.next, db.sys.reserved = x, x
+	return nil
+}
+
+// NewFileID returns an unused file number. Numbers are never used twice, so log
+// records of a dropped table cannot be mistaken for those of a newer one.
+func (db *DB) NewFileID() (storage.FileID, error) {
+	b := db.Pool.NewBatch()
+	defer b.Abort()
+	f, err := b.Latch(sysPage(0))
+	if err != nil {
+		return 0, err
+	}
+	p := b.Modify(f)
+	id := p.Word(sysFile)
+	p.SetWord(sysFile, id+1)
+	return storage.FileID(id), b.Commit()
+}
+
+// newXID returns the next transaction number.
+func (db *DB) newXID() (XID, error) {
+	db.sys.mu.Lock()
+	defer db.sys.mu.Unlock()
+	if db.sys.next == db.sys.reserved {
+		if err := db.reserveXIDs(db.sys.reserved + xidReserve); err != nil {
+			return 0, err
+		}
+	}
+	x := db.sys.next
+	db.sys.next++
+	return x, nil
+}
+
+// reserveXIDs logs that numbers below end may be in use and makes room for them
+// in the commit log.
+func (db *DB) reserveXIDs(end XID) error {
+	b := db.Pool.NewBatch()
+	defer b.Abort()
+	f, err := b.Latch(sysPage(0))
+	if err != nil {
+		return err
+	}
+	have := storage.PageNo(f.Page().Word(sysLogEnd))
+	last, _, _ := xidPlace(end - 1)
+	var fresh []*storage.Frame
+	for n := have; n <= last; n++ {
+		c, err := b.New(sysPage(n))
+		if err != nil {
+			return err
+		}
+		fresh = append(fresh, c)
+	}
+	for _, c := range fresh {
+		b.Modify(c).Init(storage.PageCommitLog)
+	}
+	p := b.Modify(f)
+	p.SetWord(sysXID, uint32(end))
+	p.SetWord(sysXID+1, uint32(end>>32))
+	p.SetWord(sysLogEnd, max(uint32(have), uint32(last)+1))
+	if err := b.Commit(); err != nil {
+		return err
+	}
+	db.sys.reserved = end
+	return nil
+}
+
+// StatusOf looks up a transaction in the commit log.
+func (db *DB) StatusOf(x XID) (Status, error) {
+	n, at, shift := xidPlace(x)
+	f, err := db.Pool.RLatch(sysPage(n))
+	if err != nil {
+		return Unknown, err
+	}
+	defer db.Pool.RUnlatch(f)
+	return Status(f.Page()[at] >> shift & 3), nil
+}
+
+// finish records the outcome of a transaction as a single log record. The
+// record of a commit is durable when finish returns; that of an abort need not
+// be, because a missing record means the same.
+func (db *DB) finish(x XID, st Status, drops []storage.FileID) error {
+	n, at, shift := xidPlace(x)
+	b := db.Pool.NewBatch()
+	f, err := b.Latch(sysPage(n))
+	if err != nil {
+		return err
+	}
+	b.Modify(f)[at] |= byte(st) << shift
+	kind := wal.KindAbort
+	if st == Committed {
+		kind = wal.KindCommit
+	}
+	lsn, err := b.CommitRecord(uint8(kind), encodeCommit(x, drops))
+	if err != nil || st != Committed {
+		return err
+	}
+	return db.Log.FlushCommit(lsn)
+}

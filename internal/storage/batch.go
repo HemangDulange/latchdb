@@ -2,6 +2,25 @@ package storage
 
 import "slices"
 
+// PageChange is one page of a committed batch.
+type PageChange struct {
+	ID   PageID
+	Page Page // the page after the change
+	Old  Page // the page before the change, or nil if that does not matter
+}
+
+// Logger writes batches to the write-ahead log. The record must become durable
+// as a whole or not at all.
+type Logger interface {
+	// LogBatch appends a record and returns its LSN. Kind and info describe the
+	// record to the owner of the log. Pages are still latched, so the logger may
+	// clear their unused bytes.
+	LogBatch(kind uint8, info []byte, pages []PageChange) (lsn uint64, err error)
+}
+
+// KindPages is the record kind of a batch that only changes pages.
+const KindPages uint8 = 1
+
 // Batch is a set of pages changed as one atomic step. The pages are latched
 // exclusively until Commit, so no other thread sees the step half done.
 //
@@ -16,6 +35,7 @@ type batchPage struct {
 	f        *Frame
 	modified bool
 	fresh    bool // made by New, so its old content does not matter
+	old      *[]byte
 }
 
 // NewBatch starts a batch.
@@ -51,7 +71,12 @@ func (b *Batch) find(f *Frame) int {
 
 // Modify returns a latched page for changing.
 func (b *Batch) Modify(f *Frame) Page {
-	b.pages[b.find(f)].modified = true
+	h := &b.pages[b.find(f)]
+	if !h.modified && !h.fresh && b.pool.logger != nil {
+		h.old = pageBufs.Get().(*[]byte)
+		copy(*h.old, f.page)
+	}
+	h.modified = true
 	return f.page
 }
 
@@ -66,15 +91,54 @@ func (b *Batch) Release(f *Frame) {
 	b.pool.Unpin(f)
 }
 
-// Commit publishes the changes and releases all pages.
+// Commit logs the changes as one record, publishes them and releases all pages.
+// If logging fails the log has stopped for good and no page can reach the disk
+// any more.
 func (b *Batch) Commit() error {
+	_, err := b.CommitRecord(KindPages, nil)
+	return err
+}
+
+// CommitRecord is Commit with a given record kind and description. It returns
+// the LSN of the record, or 0 without a logger.
+func (b *Batch) CommitRecord(kind uint8, info []byte) (uint64, error) {
+	defer b.release()
+	var changes []PageChange
 	for i := range b.pages {
 		if h := &b.pages[i]; h.modified || h.fresh {
+			// The page is marked dirty before it is logged. A checkpoint that
+			// starts in between then waits for the latch and writes the page;
+			// otherwise it could miss a change that its redo point skips.
 			h.f.dirty.Store(true)
+			c := PageChange{ID: h.f.id, Page: h.f.page}
+			if h.old != nil {
+				c.Old = *h.old
+			}
+			changes = append(changes, c)
+		}
+	}
+	if b.pool.logger == nil || len(changes) == 0 && kind == KindPages {
+		return 0, nil
+	}
+	lsn, err := b.pool.logger.LogBatch(kind, info, changes)
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range changes {
+		c.Page.SetLSN(lsn)
+	}
+	return lsn, nil
+}
+
+// CommitHint publishes changes without logging them. It is only for pages whose
+// content may be lost or damaged by a crash.
+func (b *Batch) CommitHint() {
+	for i := range b.pages {
+		if b.pages[i].modified {
+			b.pages[i].f.dirty.Store(true)
 		}
 	}
 	b.release()
-	return nil
 }
 
 // Abort releases all pages. It does nothing after Commit, so it can be
@@ -91,6 +155,9 @@ func (b *Batch) Abort() {
 func (b *Batch) release() {
 	for i := len(b.pages) - 1; i >= 0; i-- {
 		f := b.pages[i].f
+		if old := b.pages[i].old; old != nil {
+			pageBufs.Put(old)
+		}
 		f.latch.Unlock()
 		b.pool.Unpin(f)
 	}
