@@ -138,3 +138,43 @@ func DescribeNode(p storage.Page) []string {
 	}
 	return out
 }
+
+// NodeInfo describes a page of a tree for display.
+type NodeInfo struct {
+	Page     storage.PageNo
+	Level    int
+	Keys     int
+	Used     int    // percent of the page
+	First    []byte // smallest key on the page, without a row address; nil if empty
+	Children []storage.PageNo
+}
+
+// Nodes returns the pages of a tree level by level from the root, at most limit.
+func (t *Tree) Nodes(limit int) ([]NodeInfo, error) {
+	var out []NodeInfo
+	queue := []storage.PageNo{rootPage}
+	for len(queue) > 0 && len(out) < limit {
+		f, err := t.pool.RLatch(t.id(queue[0]))
+		if err != nil {
+			return nil, err
+		}
+		p := f.Page()
+		n := NodeInfo{Page: queue[0], Level: p.Level(), Keys: p.NumSlots(), Used: p.Used() * 100 / storage.Usable}
+		if p.NumSlots() > 0 {
+			k := nodeKey(p, 0)
+			if p.Level() == 0 && len(k) >= RIDSize {
+				k = k[:len(k)-RIDSize]
+			}
+			n.First = append([]byte(nil), k...)
+		}
+		if p.Level() > 0 {
+			for i := -1; i < p.NumSlots(); i++ {
+				n.Children = append(n.Children, child(p, i))
+			}
+		}
+		t.pool.RUnlatch(f)
+		out = append(out, n)
+		queue = append(queue[1:], n.Children...)
+	}
+	return out, nil
+}

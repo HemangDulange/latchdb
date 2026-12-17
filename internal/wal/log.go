@@ -228,6 +228,24 @@ func (l *Log) Redo() LSN {
 // Stats returns the number of syncs and of bytes logged.
 func (l *Log) Stats() (syncs, bytes int64) { return l.syncs.Load(), l.bytes.Load() }
 
+// Pending returns the records that are only in memory so far.
+func (l *Log) Pending() ([]Record, error) {
+	l.mu.Lock()
+	b := append([]byte(nil), l.buf...)
+	l.mu.Unlock()
+	var out []Record
+	for len(b) > 0 {
+		n := binary.LittleEndian.Uint32(b)
+		r, err := decodeRecord(b[:n])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+		b = b[n:]
+	}
+	return out, nil
+}
+
 // LogBatch implements storage.Logger.
 func (l *Log) LogBatch(kind uint8, info []byte, pages []storage.PageChange) (LSN, error) {
 	if len(pages) > 255 || len(info) > 1<<16-1 {

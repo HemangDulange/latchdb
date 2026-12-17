@@ -207,6 +207,24 @@ func (db *DB) WakeWaiters() {
 	db.changed.Broadcast()
 }
 
+// TxInfo describes a running transaction.
+type TxInfo struct {
+	Label   string
+	XID     XID
+	Waiting bool
+}
+
+// Transactions lists the transactions that have not ended.
+func (db *DB) Transactions() []TxInfo {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	var out []TxInfo
+	for tx := range db.all {
+		out = append(out, TxInfo{tx.label, tx.xid, len(tx.waitsFor) > 0})
+	}
+	return out
+}
+
 // inCycle reports whether the transaction waits, directly or not, for itself.
 func (tx *Tx) inCycle() bool {
 	seen := map[*Tx]bool{}

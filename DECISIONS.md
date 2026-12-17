@@ -91,3 +91,15 @@ One line each: what was chosen, and why.
 - Canceling also interrupts a wait for a row or table lock.
 - Tests that need `psql` or `psycopg` are skipped where these are not installed, unless `LATCHDB_REQUIRE_CLIENTS` is set, as it is in CI on Linux.
 - psql's `\d` commands do not work, because they query PostgreSQL's own catalog tables. The shell has `.tables` and `.schema`.
+
+## Phase 7: crash lab
+- The engine runs in the page itself as WebAssembly (1.5 MB compressed), on the same simulated disk as the crash tests. There is no server.
+- The part that describes the database's inner state is ordinary Go in `internal/lab`, with normal Go tests; `wasm/` only passes calls through.
+- Recovery runs at once when the plug is pulled. The page then walks through what it really did, record by record, instead of playing a canned animation.
+- The log strip shows the log since the last checkpoint, because that is exactly what recovery replays.
+- The buffer pool has only 32 pages, so that eviction can be watched.
+- Queries stop after 15 seconds, because a page cannot do anything else while one computes.
+- The engine file is compressed by the build and unpacked by the page, so that it does not depend on the web server's settings. This needs a browser from 2023 or later.
+- `crash-lab.html` holds everything, fonts and engine included, and works from the disk.
+- Long logs are replayed in at most 24 steps.
+- Design: the log is a strip of chart-recorder paper that tears at the last synced byte. Yellow is used for the plug only, crimson for lost data only.

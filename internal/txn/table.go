@@ -468,15 +468,22 @@ func (tx *Tx) Vacuum(t *Table, keys func(row []byte) ([]Key, error)) (VacuumStat
 	return st, s.Err()
 }
 
-// EachVersion calls fn for every stored row version. Live says whether the
-// version counts for a new transaction. It is for checking a database that is
-// not in use.
-func (db *DB) EachVersion(t *Table, fn func(rid storage.RID, row []byte, live bool) error) error {
+// RowVersion is a stored row version, for inspection.
+type RowVersion struct {
+	RID        storage.RID
+	Xmin, Xmax XID
+	Row        []byte
+	Live       bool // counts for a new transaction
+}
+
+// EachVersion calls fn for every stored row version. It is for looking at a
+// database, not for queries.
+func (db *DB) EachVersion(t *Table, fn func(RowVersion) error) error {
 	s := t.Heap.Scan()
 	for s.Next() {
 		r := readVersion(s.Tuple())
 		live := db.StatusOf(r.xmin) == Committed && (r.xmax == 0 || db.StatusOf(r.xmax) != Committed)
-		if err := fn(s.RID(), s.Tuple()[versionHeader:], live); err != nil {
+		if err := fn(RowVersion{s.RID(), r.xmin, r.xmax, s.Tuple()[versionHeader:], live}); err != nil {
 			return err
 		}
 	}

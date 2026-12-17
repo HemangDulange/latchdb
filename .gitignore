@@ -4,3 +4,7 @@
 *.prof
 node_modules/
 dist/
+web/public/
+web/test-results/
+web/playwright-report/
+latchdb-data/

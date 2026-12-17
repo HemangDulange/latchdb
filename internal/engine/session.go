@@ -28,8 +28,13 @@ type Session struct {
 	local    *catalog.Catalog // definitions changed by tx itself
 	ddl      bool
 
+	// Label names the session's transactions in txn.DB.Transactions.
+	Label string
 	// Canceled, if set, is polled while a query runs.
 	Canceled func() bool
+	// Profile makes every query collect what EXPLAIN ANALYZE shows; see
+	// Result.Plan.
+	Profile bool
 	// Notice, if set, receives messages that are not errors.
 	Notice func(msg string)
 }
@@ -99,7 +104,7 @@ func charPos(err error, query string) error {
 // begin starts a transaction if there is none.
 func (s *Session) begin() {
 	if s.tx == nil {
-		s.tx = s.e.DB.Begin(s.level)
+		s.tx = s.e.DB.BeginAs(s.level, s.Label)
 		s.tx.Canceled = s.Canceled
 		s.start = s.e.opts.Clock()
 	}
@@ -233,6 +238,17 @@ type Result struct {
 	tag  string
 	sql  string
 	done func(changed int64) // called once all rows have been read
+
+	plan  *plan.Plan
+	stats []plan.Measured
+}
+
+// Plan returns the plan of a profiled query as JSON, or "" for others.
+func (r *Result) Plan() (string, error) {
+	if r.stats == nil {
+		return "", nil
+	}
+	return r.plan.ExplainJSON(r.stats)
 }
 
 // Next returns the next row, or nil at the end.
@@ -343,8 +359,12 @@ func (s *Session) execute(p *Prepared, values []sql.Datum) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		c := s.context(plan.Build(b, *s.e.plans.Load()))
-		r := &Result{Cols: b.Cols, cur: c.Run(), sql: p.SQL}
+		pl := plan.Build(b, *s.e.plans.Load())
+		c := s.context(pl)
+		if s.Profile {
+			c.Stats = make([]plan.Measured, pl.Nodes)
+		}
+		r := &Result{Cols: b.Cols, cur: c.Run(), sql: p.SQL, plan: pl, stats: c.Stats}
 		if b.Kind != "" {
 			e, file := s.e, b.Table.File
 			r.done = func(n int64) { e.changed(file, n) }

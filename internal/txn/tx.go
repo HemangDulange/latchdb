@@ -34,6 +34,7 @@ type Tx struct {
 	snap  *Snapshot // taken at the first statement
 	xid   XID       // given out at the first write
 	cmd   uint32    // number of the current statement
+	label string    // for DB.Transactions
 	ended bool
 	ddl   bool // changes table definitions
 
@@ -52,8 +53,11 @@ type Tx struct {
 }
 
 // Begin starts a transaction.
-func (db *DB) Begin(level Isolation) *Tx {
-	tx := &Tx{db: db, level: level}
+func (db *DB) Begin(level Isolation) *Tx { return db.BeginAs(level, "") }
+
+// BeginAs starts a transaction with a name that DB.Transactions shows.
+func (db *DB) BeginAs(level Isolation, label string) *Tx {
+	tx := &Tx{db: db, level: level, label: label}
 	db.mu.Lock()
 	db.all[tx] = struct{}{}
 	db.mu.Unlock()

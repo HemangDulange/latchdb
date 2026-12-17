@@ -62,8 +62,9 @@ func (e *Engine) checkTable(t *catalog.Table, r *Report) {
 	}
 	keys := map[place]string{}
 	row := make([]sql.Datum, len(t.Columns))
-	err = e.DB.EachVersion(t.Store, func(rid storage.RID, data []byte, live bool) error {
-		if err := t.DecodeRow(data, row, nil); err != nil {
+	err = e.DB.EachVersion(t.Store, func(v txn.RowVersion) error {
+		rid, live := v.RID, v.Live
+		if err := t.DecodeRow(v.Row, row, nil); err != nil {
 			bad("row at %v: %v", rid, err)
 			return nil
 		}
