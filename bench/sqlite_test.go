@@ -89,12 +89,6 @@ func (c *liteClient) exec(query string, args ...any) (int, string, error) {
 	return n, last, rows.Err()
 }
 
-type liteResult struct {
-	Version string
-	Commits []commitRate
-	Reads   readResult
-}
-
 // TestBenchSQLite is the reference measurement. It only runs when asked to:
 //
 //	LATCHDB_BENCH=1 go test ./bench -run BenchSQLite -v

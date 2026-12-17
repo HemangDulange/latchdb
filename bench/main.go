@@ -3,6 +3,7 @@
 //
 //	go run ./bench            # everything
 //	go run ./bench -only plans
+//	go run ./bench -tables    # the results as Markdown
 package main
 
 import (
@@ -68,7 +69,16 @@ var benchmarks = []struct {
 func main() {
 	only := flag.String("only", "", "run only these benchmarks, separated by commas")
 	profile := flag.String("cpuprofile", "", "write a CPU profile to this file")
+	tables := flag.Bool("tables", false, "measure nothing, print the committed results as Markdown")
 	flag.Parse()
+	if *tables {
+		s, err := table(filepath.Join("bench", "results"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Print(s)
+		return
+	}
 	if *profile != "" {
 		f, err := os.Create(*profile)
 		if err != nil {

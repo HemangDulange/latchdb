@@ -1,0 +1,123 @@
+# Output of the randomized and end-to-end tests, 2026-12-17, linux/amd64, 2 cores.
+# go test -count=1 -timeout 500s -v -run '<the tests below>' ./cmd/... ./internal/...
+=== RUN   TestOnlyStandardLibrary
+--- PASS: TestOnlyStandardLibrary (0.15s)
+=== RUN   TestPgx
+--- PASS: TestPgx (0.22s)
+=== RUN   TestPsql
+--- PASS: TestPsql (0.09s)
+=== RUN   TestPsycopg
+--- PASS: TestPsycopg (0.37s)
+=== RUN   TestKillNine
+    e2e_test.go:455: seed 6426658596601474350 (replay: LATCHDB_SEED=6426658596601474350 go test -run '^TestKillNine$')
+seed 6426658596601474350 TestKillNine
+    e2e_test.go:536: 120 kills, 10373 transactions confirmed, none lost; 32 more had been committed without the client hearing of it
+--- PASS: TestKillNine (14.67s)
+PASS
+ok  	github.com/HemangDulange/latchdb/cmd/latchdb	16.196s
+=== RUN   TestDDLCrash
+    engine_test.go:316: seed 11365916098498080155 (replay: LATCHDB_SEED=11365916098498080155 go test -run '^TestDDLCrash$')
+seed 11365916098498080155 TestDDLCrash
+--- PASS: TestDDLCrash (7.38s)
+=== RUN   TestLargerThanMemory
+--- PASS: TestLargerThanMemory (9.71s)
+=== RUN   TestAgainstSQLite
+    sqlite_test.go:540: seed 11513469339005958961 (replay: LATCHDB_SEED=11513469339005958961 go test -run '^TestAgainstSQLite$')
+seed 11513469339005958961 TestAgainstSQLite
+=== RUN   TestAgainstSQLite/parts
+=== RUN   TestAgainstSQLite/parts/0
+=== RUN   TestAgainstSQLite/parts/1
+=== RUN   TestAgainstSQLite/parts/2
+=== RUN   TestAgainstSQLite/parts/3
+    sqlite_test.go:561: 30000 queries agree with SQLite, 15969 of them with a non-empty result
+    sqlite_test.go:562: plan nodes: map[Aggregate:24792 Filter:49133 Hash Anti Join:247 Hash Join:28318 Hash Left Join:6227 Hash Semi Join:1121 HashAggregate:24960 HashAggregate (distinct):44208 Index Scan:37260 Index Scan Backward:65127 Limit:30336 Materialize:54290 Merge Join:19648 Merge Left Join:4449 Nested Loop:77864 Nested Loop Anti Join:1769 Nested Loop Left Join:13466 Nested Loop Semi Join:2875 Project:117330 Seq Scan:187649 Sort:104285], 560580955 bytes spilled
+--- PASS: TestAgainstSQLite (87.75s)
+    --- PASS: TestAgainstSQLite/parts (0.00s)
+        --- PASS: TestAgainstSQLite/parts/2 (44.09s)
+        --- PASS: TestAgainstSQLite/parts/0 (45.65s)
+        --- PASS: TestAgainstSQLite/parts/3 (37.11s)
+        --- PASS: TestAgainstSQLite/parts/1 (42.10s)
+PASS
+ok  	github.com/HemangDulange/latchdb/internal/engine	104.851s
+=== RUN   TestTreeModel
+    index_test.go:188: seed 18317329293274715892 (replay: LATCHDB_SEED=18317329293274715892 go test -run '^TestTreeModel$')
+seed 18317329293274715892 TestTreeModel
+=== RUN   TestTreeModel/int
+    index_test.go:338: 40000 keys, 123 splits, 123 merges, 77 structure checks
+=== RUN   TestTreeModel/multi-column
+    index_test.go:338: 30000 keys, 206 splits, 206 merges, 75 structure checks
+=== RUN   TestTreeModel/variable
+    index_test.go:338: 8000 keys, 488 splits, 488 merges, 74 structure checks
+=== RUN   TestTreeModel/huge
+    index_test.go:338: 1473 keys, 2652 splits, 2652 merges, 13 structure checks
+    index_test.go:198: 1020000 operations
+--- PASS: TestTreeModel (4.71s)
+    --- PASS: TestTreeModel/int (1.53s)
+    --- PASS: TestTreeModel/multi-column (1.45s)
+    --- PASS: TestTreeModel/variable (0.91s)
+    --- PASS: TestTreeModel/huge (0.82s)
+=== RUN   TestTreeConcurrent
+    index_test.go:406: seed 2640578494304693263 (replay: LATCHDB_SEED=2640578494304693263 go test -run '^TestTreeConcurrent$')
+seed 2640578494304693263 TestTreeConcurrent
+=== RUN   TestTreeConcurrent/long=false
+    index_test.go:540: 246 scans, 1079 online checks, 60 splits, 33 merges
+=== RUN   TestTreeConcurrent/long=true
+    index_test.go:540: 106 scans, 186 online checks, 755 splits, 191 merges
+--- PASS: TestTreeConcurrent (0.86s)
+    --- PASS: TestTreeConcurrent/long=false (0.16s)
+    --- PASS: TestTreeConcurrent/long=true (0.70s)
+PASS
+ok  	github.com/HemangDulange/latchdb/internal/index	5.594s
+PASS
+=== RUN   TestProtocolFuzz
+    pgwire_test.go:22: seed 16190647925255803000 (replay: LATCHDB_SEED=16190647925255803000 go test -run '^TestProtocolFuzz$')
+seed 16190647925255803000 TestProtocolFuzz
+--- PASS: TestProtocolFuzz (0.44s)
+PASS
+ok  	github.com/HemangDulange/latchdb/internal/pgwire	0.456s
+=== RUN   TestParserNeverPanics
+    sql_test.go:74: seed 16787145509978622736 (replay: LATCHDB_SEED=16787145509978622736 go test -run '^TestParserNeverPanics$')
+seed 16787145509978622736 TestParserNeverPanics
+--- PASS: TestParserNeverPanics (1.14s)
+PASS
+ok  	github.com/HemangDulange/latchdb/internal/sql	1.142s
+PASS
+=== RUN   TestCrashRecovery
+    crash_test.go:398: seed 1798984402554820221 (replay: LATCHDB_SEED=1798984402554820221 go test -run '^TestCrashRecovery$')
+seed 1798984402554820221 TestCrashRecovery
+    crash_test.go:421: 20000 crash runs, 10019 more crashes during recovery, 246274 acknowledged commits checked
+--- PASS: TestCrashRecovery (42.25s)
+=== RUN   TestCrashConcurrent
+    crash_test.go:446: seed 4078736876846615249 (replay: LATCHDB_SEED=4078736876846615249 go test -run '^TestCrashConcurrent$')
+seed 4078736876846615249 TestCrashConcurrent
+    crash_test.go:455: 2000 crash runs, 1119 more crashes during recovery, 44574 acknowledged commits checked
+--- PASS: TestCrashConcurrent (12.70s)
+=== RUN   TestCheckerNoticesMissingSync
+    crash_test.go:465: seed 14404024193893113356 (replay: LATCHDB_SEED=14404024193893113356 go test -run '^TestCheckerNoticesMissingSync$')
+seed 14404024193893113356 TestCheckerNoticesMissingSync
+    crash_test.go:469: === RUN   TestCrashWithoutSync
+            crash_test.go:480: seed 14404024193893113356 (replay: LATCHDB_SEED=14404024193893113356 go test -run '^TestCrashWithoutSync$')
+        seed 14404024193893113356 TestCrashWithoutSync
+            crash_test.go:494: 161 of 200 runs had violations found, for example: seed 14404024193893113357: generation 0: LOST: transaction 26 was acknowledged but is not committed
+        --- PASS: TestCrashWithoutSync (0.41s)
+        PASS
+        ok  	github.com/HemangDulange/latchdb/internal/txn	0.414s
+--- PASS: TestCheckerNoticesMissingSync (0.75s)
+=== RUN   TestConcurrentInvariants
+    txn_test.go:543: seed 1632179853964560638 (replay: LATCHDB_SEED=1632179853964560638 go test -run '^TestConcurrentInvariants$')
+seed 1632179853964560638 TestConcurrentInvariants
+--- PASS: TestConcurrentInvariants (1.97s)
+=== RUN   TestSerializableHistories
+    txn_test.go:917: seed 8831309432385891102 (replay: LATCHDB_SEED=8831309432385891102 go test -run '^TestSerializableHistories$')
+seed 8831309432385891102 TestSerializableHistories
+    txn_test.go:957: 20000 serializable histories with 45914 committed and 24035 aborted transactions all have a serial order; 134 of 2000 under snapshot isolation do not
+--- PASS: TestSerializableHistories (14.72s)
+=== RUN   TestTxCrash
+    txn_test.go:987: seed 7698068010711432976 (replay: LATCHDB_SEED=7698068010711432976 go test -run '^TestTxCrash$')
+seed 7698068010711432976 TestTxCrash
+--- PASS: TestTxCrash (14.80s)
+PASS
+ok  	github.com/HemangDulange/latchdb/internal/txn	87.192s
+PASS
+PASS
+

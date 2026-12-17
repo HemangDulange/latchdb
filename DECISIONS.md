@@ -103,3 +103,13 @@ One line each: what was chosen, and why.
 - `crash-lab.html` holds everything, fonts and engine included, and works from the disk.
 - Long logs are replayed in at most 24 steps.
 - Design: the log is a strip of chart-recorder paper that tears at the last synced byte. Yellow is used for the plug only, crimson for lost data only.
+
+## Phase 8: finish
+- The benchmark runs inside of one process, without the network, because that is how SQLite works. The same Go code drives both databases.
+- SQLite runs in WAL mode with `synchronous=FULL`, its fastest mode that still syncs every commit, so that the reference is as strong as possible.
+- Commit rates before and after the optimization were measured in turn, three times each. A single run before and after had suggested a larger gain than was real, because the machine's speed drifts.
+- The page comparison was optimized, not the disk sync, which was the largest share of the commit time but belongs to the machine.
+- The README tables are printed by `go run ./bench -tables` from the committed files, and a test compares them.
+- The release also contains the crash lab as a single file, which is useful without a network.
+- The release is built on Windows, so that the workflow can run the program before it publishes it.
+- The demo GIF is filmed by `web/scripts/demo.mjs`, so it can be made again when the page changes.

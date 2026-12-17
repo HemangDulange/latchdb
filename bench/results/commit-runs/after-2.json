@@ -7,33 +7,33 @@
     "Cores": 2
   },
   "Result": {
-    "SyncMs": 0.065,
+    "SyncMs": 0.063,
     "GroupCommit": [
       {
         "Clients": 1,
-        "CommitsPerSec": 11963.375318599741
+        "CommitsPerSec": 12924.715539935682
       },
       {
         "Clients": 8,
-        "CommitsPerSec": 33559.628277218195
+        "CommitsPerSec": 36193.19110645845
       },
       {
         "Clients": 32,
-        "CommitsPerSec": 32520.94123772662
+        "CommitsPerSec": 44010.50344329176
       }
     ],
     "Without": [
       {
         "Clients": 1,
-        "CommitsPerSec": 11977.844527578032
+        "CommitsPerSec": 13021.255924169795
       },
       {
         "Clients": 8,
-        "CommitsPerSec": 12736.820544692597
+        "CommitsPerSec": 12090.278697683443
       },
       {
         "Clients": 32,
-        "CommitsPerSec": 13740.369930756702
+        "CommitsPerSec": 13017.594701992348
       }
     ]
   }

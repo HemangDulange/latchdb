@@ -1,0 +1,40 @@
+{
+  "Machine": {
+    "Date": "2026-12-17",
+    "CPU": "Intel(R) Xeon(R) Processor",
+    "OS": "linux/amd64",
+    "Go": "go1.24.7",
+    "Cores": 2
+  },
+  "Result": {
+    "SyncMs": 0.042,
+    "GroupCommit": [
+      {
+        "Clients": 1,
+        "CommitsPerSec": 11458.90736373063
+      },
+      {
+        "Clients": 8,
+        "CommitsPerSec": 30840.7872949465
+      },
+      {
+        "Clients": 32,
+        "CommitsPerSec": 33460.47414688109
+      }
+    ],
+    "Without": [
+      {
+        "Clients": 1,
+        "CommitsPerSec": 11596.110718930491
+      },
+      {
+        "Clients": 8,
+        "CommitsPerSec": 12022.395710309484
+      },
+      {
+        "Clients": 32,
+        "CommitsPerSec": 13060.291030687047
+      }
+    ]
+  }
+}

@@ -238,6 +238,13 @@ func syncLatency(dir string) (float64, error) {
 	return median(took), nil
 }
 
+// liteResult is what TestBenchSQLite measures.
+type liteResult struct {
+	Version string
+	Commits []commitRate
+	Reads   readResult
+}
+
 // --- LatchDB ---
 
 type latch struct {

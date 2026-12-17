@@ -11,29 +11,29 @@
     "GroupCommit": [
       {
         "Clients": 1,
-        "CommitsPerSec": 13220.520575507468
+        "CommitsPerSec": 12360.154939771954
       },
       {
         "Clients": 8,
-        "CommitsPerSec": 40616.532206305616
+        "CommitsPerSec": 35065.15794163012
       },
       {
         "Clients": 32,
-        "CommitsPerSec": 44567.125404608974
+        "CommitsPerSec": 34317.17110896715
       }
     ],
     "Without": [
       {
         "Clients": 1,
-        "CommitsPerSec": 13618.133904841052
+        "CommitsPerSec": 12296.910826901652
       },
       {
         "Clients": 8,
-        "CommitsPerSec": 12914.298850216346
+        "CommitsPerSec": 12610.715091530863
       },
       {
         "Clients": 32,
-        "CommitsPerSec": 13358.972801619351
+        "CommitsPerSec": 13371.157822081628
       }
     ]
   }
