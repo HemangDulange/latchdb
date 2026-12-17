@@ -321,6 +321,34 @@ func (h *Heap) Delete(rid RID) error {
 	})
 }
 
+// Alter changes bytes of a tuple without changing its length. Check sees the
+// tuple first and can refuse with an error. Both functions run with the page
+// latched and must not use the heap.
+func (h *Heap) Alter(rid RID, check func([]byte) error, apply func([]byte)) error {
+	if !isDataPage(rid.Page) {
+		return ErrNoTuple
+	}
+	b := h.pool.NewBatch()
+	defer b.Abort()
+	f, err := b.Latch(h.id(rid.Page))
+	if errors.Is(err, ErrPastEnd) {
+		return ErrNoTuple
+	}
+	if err != nil {
+		return err
+	}
+	data, err := tuple(f.Page(), rid)
+	if err == nil {
+		err = check(data)
+	}
+	if err != nil {
+		return err
+	}
+	b.Modify(f)
+	apply(data)
+	return b.Commit()
+}
+
 // change runs fn on the page of an existing tuple. If fn fails it must leave
 // the page as it was.
 func (h *Heap) change(rid RID, fn func(Page) error) error {

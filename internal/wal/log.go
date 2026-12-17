@@ -247,7 +247,9 @@ func (l *Log) append(kind Kind, info []byte, pages []storage.PageChange) (LSN, e
 		// started meanwhile: it would require full pages.
 		rec := beginRecord((*rp)[:0], kind, len(pages), info)
 		for _, c := range pages {
-			full := c.Old == nil || c.Page.LSN() <= redo
+			// The LSN must come from the old page: a change may have copied the
+			// content of another page, including its LSN.
+			full := c.Old == nil || c.Old.LSN() <= redo
 			if full {
 				c.Page.ClearGap()
 			}

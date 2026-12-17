@@ -47,6 +47,7 @@ type DB struct {
 	background  sync.WaitGroup
 
 	sys sysState
+	manager
 }
 
 // Recovery describes what happened when a database was opened.
@@ -70,6 +71,7 @@ func Open(fsys vfs.FS, opts Options) (*DB, Recovery, error) {
 		opts.CheckpointBytes = 64 << 20
 	}
 	db := &DB{fs: fsys, opts: opts}
+	db.manager.init()
 	db.Store = storage.NewStore(fsys)
 	db.Pool = storage.NewPool(db.Store, opts.PoolPages)
 	ctl, err := wal.ReadControl(fsys)

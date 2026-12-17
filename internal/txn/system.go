@@ -3,6 +3,7 @@ package txn
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/HemangDulange/latchdb/internal/storage"
 	"github.com/HemangDulange/latchdb/internal/wal"
@@ -39,9 +40,51 @@ const (
 )
 
 type sysState struct {
-	mu       sync.Mutex
-	next     XID // next transaction number
+	next     XID // next transaction number, guarded by DB.mu
 	reserved XID // numbers below this are set aside
+	outcomes outcomes
+}
+
+// outcomes is a copy of the commit log in memory, as nearly every row that is
+// read needs a lookup.
+type outcomes struct {
+	grow  sync.Mutex
+	pages atomic.Pointer[[]*outcomePage]
+}
+
+type outcomePage [storage.Usable / 4]atomic.Uint32
+
+func (o *outcomes) place(x XID) (word *atomic.Uint32, shift uint) {
+	n, i := uint64(x)/uint64(xidsPerPage), uint64(x)%uint64(xidsPerPage)
+	pages := o.pages.Load()
+	if pages == nil || n >= uint64(len(*pages)) {
+		return nil, 0
+	}
+	return &(*pages)[n][i/16], uint(i%16) * 2
+}
+
+func (o *outcomes) get(x XID) Status {
+	w, shift := o.place(x)
+	if w == nil {
+		return Unknown
+	}
+	return Status(w.Load() >> shift & 3)
+}
+
+func (o *outcomes) set(x XID, st Status) {
+	w, shift := o.place(x)
+	w.Or(uint32(st) << shift)
+}
+
+func (o *outcomes) add(p *outcomePage) {
+	o.grow.Lock()
+	defer o.grow.Unlock()
+	var next []*outcomePage
+	if old := o.pages.Load(); old != nil {
+		next = append(next, *old...)
+	}
+	next = append(next, p)
+	o.pages.Store(&next)
 }
 
 func sysPage(n storage.PageNo) storage.PageID { return storage.PageID{File: SystemFile, No: n} }
@@ -86,6 +129,18 @@ func (db *DB) openSystem() error {
 	}
 	x := XID(p.Word(sysXID)) | XID(p.Word(sysXID+1))<<32
 	db.sys.next, db.sys.reserved = x, x
+	for n := storage.PageNo(1); n < storage.PageNo(p.Word(sysLogEnd)); n++ {
+		c, err := db.Pool.RLatch(sysPage(n))
+		if err != nil {
+			return err
+		}
+		o := new(outcomePage)
+		for i := range o {
+			o[i].Store(c.Page().Word(i))
+		}
+		db.Pool.RUnlatch(c)
+		db.sys.outcomes.add(o)
+	}
 	return nil
 }
 
@@ -104,10 +159,8 @@ func (db *DB) NewFileID() (storage.FileID, error) {
 	return storage.FileID(id), b.Commit()
 }
 
-// newXID returns the next transaction number.
+// newXID returns the next transaction number. DB.mu is held.
 func (db *DB) newXID() (XID, error) {
-	db.sys.mu.Lock()
-	defer db.sys.mu.Unlock()
 	if db.sys.next == db.sys.reserved {
 		if err := db.reserveXIDs(db.sys.reserved + xidReserve); err != nil {
 			return 0, err
@@ -147,39 +200,31 @@ func (db *DB) reserveXIDs(end XID) error {
 	if err := b.Commit(); err != nil {
 		return err
 	}
+	for range fresh {
+		db.sys.outcomes.add(new(outcomePage))
+	}
 	db.sys.reserved = end
 	return nil
 }
 
-// StatusOf looks up a transaction in the commit log.
-func (db *DB) StatusOf(x XID) (Status, error) {
-	n, at, shift := xidPlace(x)
-	f, err := db.Pool.RLatch(sysPage(n))
-	if err != nil {
-		return Unknown, err
-	}
-	defer db.Pool.RUnlatch(f)
-	return Status(f.Page()[at] >> shift & 3), nil
-}
+// StatusOf returns the outcome of a transaction, or Unknown if it has none yet
+// or was cut off by a crash.
+func (db *DB) StatusOf(x XID) Status { return db.sys.outcomes.get(x) }
 
-// finish records the outcome of a transaction as a single log record. The
-// record of a commit is durable when finish returns; that of an abort need not
-// be, because a missing record means the same.
-func (db *DB) finish(x XID, st Status, drops []storage.FileID) error {
+// logOutcome writes the outcome of a transaction to the commit log as a single
+// log record and returns the record's LSN. It does not flush the log.
+func (db *DB) logOutcome(x XID, st Status, drops []storage.FileID) (wal.LSN, error) {
 	n, at, shift := xidPlace(x)
 	b := db.Pool.NewBatch()
+	defer b.Abort()
 	f, err := b.Latch(sysPage(n))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	b.Modify(f)[at] |= byte(st) << shift
 	kind := wal.KindAbort
 	if st == Committed {
 		kind = wal.KindCommit
 	}
-	lsn, err := b.CommitRecord(uint8(kind), encodeCommit(x, drops))
-	if err != nil || st != Committed {
-		return err
-	}
-	return db.Log.FlushCommit(lsn)
+	return b.CommitRecord(uint8(kind), encodeCommit(x, drops))
 }

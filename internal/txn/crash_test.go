@@ -20,6 +20,25 @@ import (
 	"github.com/HemangDulange/latchdb/internal/wal"
 )
 
+// rawXID and finish are transactions without isolation, for testing the log and
+// recovery by themselves.
+func (db *DB) rawXID() (XID, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	return db.newXID()
+}
+
+func (db *DB) finish(x XID, st Status, drops []storage.FileID) error {
+	lsn, err := db.logOutcome(x, st, drops)
+	if err == nil && st == Committed {
+		err = db.Log.FlushCommit(lsn)
+	}
+	if err == nil {
+		db.sys.outcomes.set(x, st)
+	}
+	return err
+}
+
 // The crash tests drive the storage engine the way transactions do: rows tagged
 // with a transaction number go into a heap and an index, then the transaction
 // is committed. The harness remembers what was acknowledged. After each crash
@@ -106,7 +125,7 @@ func (h *crashHarness) setup() error {
 // transaction runs one random transaction. The map writes are guarded by mu so
 // that several workers can share the harness.
 func (h *crashHarness) transaction(rng *rand.Rand, mu *sync.Mutex) error {
-	x, err := h.db.newXID()
+	x, err := h.db.rawXID()
 	if err != nil {
 		return err
 	}
@@ -195,11 +214,7 @@ func (h *crashHarness) verify() error {
 			return fmt.Errorf("row %d has wrong content", key)
 		}
 		if seen[x] == nil {
-			st, err := h.db.StatusOf(x)
-			if err != nil {
-				return err
-			}
-			seen[x], status[x] = map[uint64]storage.RID{}, st
+			seen[x], status[x] = map[uint64]storage.RID{}, h.db.StatusOf(x)
 		}
 		seen[x][key] = s.RID()
 	}
@@ -207,8 +222,8 @@ func (h *crashHarness) verify() error {
 		return s.Err()
 	}
 	for x, rows := range h.acked {
-		if st, err := h.db.StatusOf(x); err != nil || st != Committed {
-			return fmt.Errorf("LOST: transaction %d was acknowledged but is not committed: %v", x, err)
+		if h.db.StatusOf(x) != Committed {
+			return fmt.Errorf("LOST: transaction %d was acknowledged but is not committed", x)
 		}
 		if len(seen[x]) != len(rows) {
 			return fmt.Errorf("LOST: transaction %d has %d of %d rows", x, len(seen[x]), len(rows))
@@ -322,7 +337,7 @@ func (h *crashHarness) generation(workers int) error {
 			if !powerFailure(err) {
 				return fmt.Errorf("work failed: %w", err)
 			}
-			if _, err := h.db.newXID(); err == nil && h.db.Err() == nil && !h.sim.Crashed() {
+			if _, err := h.db.rawXID(); err == nil && h.db.Err() == nil && !h.sim.Crashed() {
 				return errors.New("the database kept running after a disk error")
 			}
 		}

@@ -41,3 +41,16 @@ One line each: what was chosen, and why.
 - The free-space map is not logged. A torn map page fails its checksum and is rebuilt.
 - The build tag `latchdb_nosync` turns off log syncs. A test builds it and expects the crash harness to report lost commits.
 - `go test` does 20,000 single-threaded crash runs; under `-race` it does 2,000, because those harnesses have one thread each and the detector makes them ten times slower.
+
+## Phase 3: transactions
+- Every row version carries the number and statement of its creator and deleter. Rollback changes no rows: versions of a transaction without a commit record simply do not count.
+- Updates always write a new version and new index entries. There is no counterpart to PostgreSQL's heap-only tuples.
+- Commit status is kept in memory as a copy of the commit log (2 bits per transaction), because almost every row read needs it. Hint bits in rows would have to be logged.
+- Snapshot isolation is the default, where PostgreSQL has READ COMMITTED: the specification asks for it. `SHOW transaction_isolation` calls it "repeatable read", which is PostgreSQL's name for the same guarantee.
+- SERIALIZABLE checks at commit whether a concurrent committed transaction wrote into anything that was read. The commit order is then a valid serial order. This can abort more than PostgreSQL's SSI does, but is much simpler to argue about.
+- Read-only transactions are never aborted. That is only right because commits become visible in exactly their log order, so each snapshot is a prefix of the commit order.
+- The check includes writers at any isolation level, so a SERIALIZABLE transaction is protected from non-serializable ones too.
+- After 1,000 keys or ranges in one index a transaction counts as having touched all of it, which bounds memory.
+- Deadlocks are found when a transaction starts to wait, by walking the wait-for graph. There is no timeout, and the transaction that closes the cycle is the victim.
+- Inserting a key whose old row was deleted by a concurrent commit but is still visible to the inserter fails with 40001. PostgreSQL allows it, and the transaction then sees two rows with the same primary key. The history test found this.
+- The history test replays by seed; two transactions waiting for the same row may still wake up in either order.
