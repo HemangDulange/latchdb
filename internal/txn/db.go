@@ -22,6 +22,9 @@ type Options struct {
 	CheckpointBytes int64 // log written between checkpoints; 0 means 64 MB, negative never
 	Background      bool  // checkpoint in a separate goroutine instead of in a commit
 	Log             wal.Options
+	// Init, if set, fills a new database. A crash before it is done leaves no
+	// database behind, so it is all or nothing.
+	Init func(*DB) error
 	// OnRedo, if set, is called for each record that recovery replays.
 	OnRedo func(wal.Record)
 }
@@ -126,6 +129,11 @@ func (db *DB) create() error {
 	db.Pool.SetLogger(db.Log)
 	if err := db.createSystem(); err != nil {
 		return err
+	}
+	if db.opts.Init != nil {
+		if err := db.opts.Init(db); err != nil {
+			return err
+		}
 	}
 	return db.Checkpoint()
 }

@@ -35,6 +35,7 @@ type Tx struct {
 	xid   XID       // given out at the first write
 	cmd   uint32    // number of the current statement
 	ended bool
+	ddl   bool // changes table definitions
 
 	locks    []lockID
 	waitsFor []*Tx // guarded by the manager's lock
@@ -100,6 +101,12 @@ func (tx *Tx) assignXID() error {
 	db.active[x] = tx
 	return nil
 }
+
+// MarkDDL notes that the transaction changes table definitions.
+func (tx *Tx) MarkDDL() { tx.ddl = true }
+
+// Ended reports whether the transaction was committed or rolled back.
+func (tx *Tx) Ended() bool { return tx.ended }
 
 // CreateFile returns a new file number that is dropped again if the transaction
 // rolls back.
@@ -186,6 +193,9 @@ func (db *DB) publish() {
 	for n < len(db.queue) && db.queue[n].lsn <= durable {
 		tx := db.queue[n].tx
 		db.sys.outcomes.set(tx.xid, Committed)
+		if tx.ddl {
+			db.epoch.Add(1)
+		}
 		db.leave(tx)
 		n++
 	}

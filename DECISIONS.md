@@ -54,3 +54,16 @@ One line each: what was chosen, and why.
 - Deadlocks are found when a transaction starts to wait, by walking the wait-for graph. There is no timeout, and the transaction that closes the cycle is the victim.
 - Inserting a key whose old row was deleted by a concurrent commit but is still visible to the inserter fails with 40001. PostgreSQL allows it, and the transaction then sees two rows with the same primary key. The history test found this.
 - The history test replays by seed; two transactions waiting for the same row may still wake up in either order.
+
+## Phase 4: SQL
+- `modernc.org/sqlite` is pinned to v1.40.1, the newest release tried that builds with Go 1.24. It is imported only by tests.
+- Table definitions are kept in three ordinary tables with fixed files. Sessions share an immutable copy in memory that is reloaded when a committed transaction changed a definition.
+- `CREATE` and `DROP` are transactional because they only write catalog rows; files are deleted after commit. Files without a catalog row are removed at startup.
+- Names start with `latch_` only for system tables, and users cannot change those with SQL.
+- There is no `NUMERIC`: decimals are `DOUBLE PRECISION`. This is the largest difference from PostgreSQL and is listed first in docs/SQL.md.
+- A prepared statement is bound and planned again on each execution, with the actual values. That gives better plans and cannot go stale when tables change.
+- Every column in a query has a number that is unique in the statement. Expressions refer to numbers, not positions, which lets the optimizer reorder joins freely.
+- Expressions are compiled to closures once per execution.
+- A nested loop passes values to its right side under new column numbers, so that a correlated subquery elsewhere cannot overwrite them.
+- Parser nesting is limited to 500 levels, so that hostile input cannot exhaust the stack.
+- VACUUM of a table runs in its own transaction, and not inside BEGIN, as in PostgreSQL.

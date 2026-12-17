@@ -3,6 +3,7 @@ package txn
 import (
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"github.com/HemangDulange/latchdb/internal/pgerr"
 	"github.com/HemangDulange/latchdb/internal/storage"
@@ -19,6 +20,7 @@ type manager struct {
 	all     map[*Tx]struct{} // every transaction that has not ended
 	locks   map[lockID]*lock
 	onWait  func(*Tx) // test hook: called before a transaction waits
+	epoch   atomic.Uint64
 
 	// commitMu makes checking a transaction and logging its commit one step. The
 	// order in which transactions pass it is the commit order.
@@ -75,6 +77,10 @@ func (db *DB) takeSnapshot() *Snapshot {
 	sort.Slice(s.active, func(i, j int) bool { return s.active[i] < s.active[j] })
 	return s
 }
+
+// Epoch changes whenever a transaction that changed table definitions becomes
+// visible, before its locks are released.
+func (db *DB) Epoch() uint64 { return db.epoch.Load() }
 
 // horizon returns a number such that every current and future snapshot sees all
 // transactions below it.
