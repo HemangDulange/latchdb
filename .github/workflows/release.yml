@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch: # a trial run: builds and tries everything, publishes nothing
 
 permissions:
   contents: write
@@ -37,9 +38,7 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Collect the files
         run: |
           cp web/dist/crash-lab.html .
           sha256sum latchdb.exe crash-lab.html > SHA256SUMS.txt
@@ -47,4 +46,14 @@ jobs:
             echo "- \`latchdb.exe\`: server, shell and tools for 64-bit Windows. Run it in a terminal: \`.\\latchdb.exe shell\`"
             echo "- \`crash-lab.html\`: the crash lab as one file that works offline by double-clicking it"
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" latchdb.exe crash-lab.html SHA256SUMS.txt --title "LatchDB $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          cat SHA256SUMS.txt
+          ls -l latchdb.exe crash-lab.html
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release exists already if the tag was made on GitHub's release page.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "LatchDB $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          gh release upload "$GITHUB_REF_NAME" latchdb.exe crash-lab.html SHA256SUMS.txt --clobber

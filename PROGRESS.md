@@ -15,5 +15,5 @@
 - Web: `cd web && npm ci && npm run build && npx playwright test`. The build also writes `web/dist/crash-lab.html`.
 - After new measurements, put the output of `go run ./bench -tables` into README.md and update the numbers in docs/INTERVIEW.md and docs/RESUME.md. `TestReadmeNumbers` checks only the README.
 - The commit figures come from `bench/results/commit-runs`, three runs before and three after the last optimization.
-- Pushing to main runs the tests and deploys the crash lab. Pushing a tag such as `v1.0.1` builds a release with `latchdb.exe`.
+- Pushing to main runs the tests and deploys the crash lab. Pushing a tag such as `v1.0.1` builds a release with `latchdb.exe`. Publishing a release with a new tag on GitHub's website does the same.
 - Ideas, not started: caching plans of prepared statements, which would help most with short queries.
