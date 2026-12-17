@@ -244,6 +244,12 @@ func (p *parser) statement() Statement {
 		return p.set()
 	case p.kw("reset"):
 		return &Set{Name: p.name().Text, Default: true}
+	case p.kw("deallocate"):
+		p.kw("prepare")
+		if p.kw("all") {
+			return &Deallocate{}
+		}
+		return &Deallocate{p.name().Text}
 	case p.kw("show"):
 		if p.kw("transaction", "isolation", "level") {
 			return &Show{"transaction_isolation"}

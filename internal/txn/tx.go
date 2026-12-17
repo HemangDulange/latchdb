@@ -37,6 +37,11 @@ type Tx struct {
 	ended bool
 	ddl   bool // changes table definitions
 
+	// Canceled, if set, is asked while the transaction waits for another one. A
+	// true result ends the wait with an error. After it changes, call
+	// DB.WakeWaiters.
+	Canceled func() bool
+
 	locks    []lockID
 	waitsFor []*Tx // guarded by the manager's lock
 

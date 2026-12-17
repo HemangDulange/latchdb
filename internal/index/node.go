@@ -3,6 +3,7 @@ package index
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 
 	"github.com/HemangDulange/latchdb/internal/storage"
 )
@@ -114,4 +115,26 @@ func separator(left, right []byte) []byte {
 		i++
 	}
 	return right[:i+1]
+}
+
+// DescribeNode writes the content of a tree page as text. Keys are shown as
+// quoted bytes.
+func DescribeNode(p storage.Page) []string {
+	var out []string
+	if p.Level() > 0 {
+		out = append(out, fmt.Sprintf("level %d, keys below the first one: page %d", p.Level(), p.Link()))
+	}
+	for i := range p.NumSlots() {
+		if p.Level() > 0 {
+			out = append(out, fmt.Sprintf("key from %q: page %d", nodeKey(p, i), child(p, i)))
+			continue
+		}
+		k := nodeKey(p, i)
+		if key, rid, err := SplitRID(k); err == nil {
+			out = append(out, fmt.Sprintf("key %q: row %v", key, rid))
+		} else {
+			out = append(out, fmt.Sprintf("key %q", k))
+		}
+	}
+	return out
 }

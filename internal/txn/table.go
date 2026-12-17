@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/maphash"
 
 	"github.com/HemangDulange/latchdb/internal/index"
@@ -465,4 +466,52 @@ func (tx *Tx) Vacuum(t *Table, keys func(row []byte) ([]Key, error)) (VacuumStat
 		st.Removed++
 	}
 	return st, s.Err()
+}
+
+// EachVersion calls fn for every stored row version. Live says whether the
+// version counts for a new transaction. It is for checking a database that is
+// not in use.
+func (db *DB) EachVersion(t *Table, fn func(rid storage.RID, row []byte, live bool) error) error {
+	s := t.Heap.Scan()
+	for s.Next() {
+		r := readVersion(s.Tuple())
+		live := db.StatusOf(r.xmin) == Committed && (r.xmax == 0 || db.StatusOf(r.xmax) != Committed)
+		if err := fn(s.RID(), s.Tuple()[versionHeader:], live); err != nil {
+			return err
+		}
+	}
+	return s.Err()
+}
+
+// HasEntry reports whether an index has an entry for a key and row address.
+func HasEntry(ix *Index, k Key, rid storage.RID) (bool, error) {
+	_, err := ix.Tree.Get(index.AppendRID(bytes.Clone(k.Bytes), rid), nil)
+	if errors.Is(err, index.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// EachEntry calls fn for every entry of an index.
+func EachEntry(ix *Index, fn func(key []byte, rid storage.RID) error) error {
+	c := ix.Tree.Scan(index.Range{}, false)
+	for c.Next() {
+		key, rid, err := index.SplitRID(c.Key())
+		if err != nil {
+			return err
+		}
+		if err := fn(key, rid); err != nil {
+			return err
+		}
+	}
+	return c.Err()
+}
+
+// DescribeVersion returns the header of a stored row version and the rest.
+func DescribeVersion(b []byte) (header string, row []byte) {
+	if len(b) < versionHeader {
+		return "too short", nil
+	}
+	r := readVersion(b)
+	return fmt.Sprintf("xmin=%d cmin=%d xmax=%d cmax=%d", r.xmin, r.cmin, r.xmax, r.cmax), b[versionHeader:]
 }

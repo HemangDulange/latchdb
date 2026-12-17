@@ -30,6 +30,8 @@ type Engine struct {
 	load  sync.Mutex
 	plans atomic.Pointer[plan.Options]
 	temp  *exec.Temp
+	// changes counts rows written to each table since its last vacuum.
+	changes sync.Map // storage.FileID to *atomic.Int64
 	// onPlan, if set, sees every plan before it runs; for tests.
 	onPlan func(*plan.Plan)
 }

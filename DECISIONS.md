@@ -79,3 +79,15 @@ One line each: what was chosen, and why.
 - The right rows of a merge join that share a key are kept in memory, whatever their number.
 - Each random query in the SQLite test runs with four plans: the chosen one, two picked at random (one with 2 kB of memory, so that everything spills), and the query as written. The test also fails if a kind of plan node was not exercised.
 - The worst plan in the benchmark is the most expensive one that the optimizer itself considers, not an artificial one. Plans that run for more than 60 seconds are stopped and reported as such.
+
+## Phase 6: server and tools
+- `github.com/jackc/pgx/v5` is pinned to v5.7.6 for Go 1.24. Like SQLite it is imported only by tests, and a test checks that the program depends on nothing but the standard library.
+- The server has no passwords, so it refuses to listen on any address that is not loopback.
+- The default port is 5433, next to a PostgreSQL server that may already use 5432.
+- For a simple query the last completion message is sent only after the commit is on disk, because clients take it as confirmation.
+- A lock on a file in the data directory keeps a second process out. The operating system releases it even after `kill -9`.
+- `latchdb check` and `page-dump` recover the database in memory on top of the files, so they never change them.
+- The server vacuums and analyzes a table when more than 50 rows plus a fifth of the table have changed, PostgreSQL's rule, looking every 10 seconds.
+- Canceling also interrupts a wait for a row or table lock.
+- Tests that need `psql` or `psycopg` are skipped where these are not installed, unless `LATCHDB_REQUIRE_CLIENTS` is set, as it is in CI on Linux.
+- psql's `\d` commands do not work, because they query PostgreSQL's own catalog tables. The shell has `.tables` and `.schema`.

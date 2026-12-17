@@ -255,6 +255,8 @@ type (
 		Default bool
 	}
 	Show struct{ Name string }
+	// Deallocate forgets a prepared statement, or all if Name is empty.
+	Deallocate struct{ Name string }
 )
 
 func (*Select) stmt()         {}
@@ -275,3 +277,4 @@ func (*Checkpoint) stmt()     {}
 func (*Explain) stmt()        {}
 func (*Set) stmt()            {}
 func (*Show) stmt()           {}
+func (*Deallocate) stmt()     {}

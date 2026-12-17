@@ -9,7 +9,16 @@ import (
 
 // Disk is a directory on the real file system.
 type Disk struct {
-	dir string
+	dir  string
+	lock *os.File
+}
+
+// Unlock releases the lock taken by Lock.
+func (d *Disk) Unlock() {
+	if d.lock != nil {
+		_ = d.lock.Close()
+		d.lock = nil
+	}
 }
 
 // NewDisk opens a directory, creating it if it does not exist.

@@ -153,6 +153,9 @@ func (db *DB) recover() (Recovery, error) {
 	}
 	db.connect()
 	err = wal.Redo(db.fs, db.opts.Log, db.ctl.Redo, db.Pool, func(r wal.Record) error {
+		if r.Kind == wal.KindCheckpoint { // the only record after a clean shutdown
+			return nil
+		}
 		rec.Records++
 		rec.Pages += len(r.Changes)
 		if db.opts.OnRedo != nil {

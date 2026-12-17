@@ -14,7 +14,7 @@ import (
 // plain byte-slice model.
 func TestConformance(t *testing.T) {
 	seed := testseed.Get(t)
-	for _, kind := range []string{"disk", "sim"} {
+	for _, kind := range []string{"disk", "sim", "overlay"} {
 		t.Run(kind, func(t *testing.T) {
 			var fsys FS = NewSim(seed)
 			if kind == "disk" {
@@ -23,6 +23,9 @@ func TestConformance(t *testing.T) {
 					t.Fatal(err)
 				}
 				fsys = d
+			}
+			if kind == "overlay" {
+				fsys = NewOverlay(fsys)
 			}
 			rng := testseed.Rand(seed)
 			model := map[string][]byte{}
@@ -103,6 +106,48 @@ func TestConformance(t *testing.T) {
 				t.Fatalf("list %v err %v, want %d names", list, err, len(model))
 			}
 		})
+	}
+}
+
+// TestOverlayLeavesBaseAlone changes files through an overlay.
+func TestOverlayLeavesBaseAlone(t *testing.T) {
+	rng := testseed.Rand(testseed.Get(t))
+	base := NewSim(1)
+	orig := make([]byte, 50000)
+	for i := range orig {
+		orig[i] = byte(rng.Uint32())
+	}
+	f, _ := base.Open("f", true)
+	if _, err := f.WriteAt(orig, 0); err != nil {
+		t.Fatal(err)
+	}
+	o := NewOverlay(base)
+	g, err := o.Open("f", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := bytes.Clone(orig)
+	for range 2000 {
+		op := diskOp{off: int64(rng.IntN(60000)), data: bytes.Repeat([]byte{byte(rng.Uint32())}, rng.IntN(12000))}
+		if op.truncate = rng.IntN(10) == 0; op.truncate {
+			err = g.Truncate(op.off)
+		} else {
+			_, err = g.WriteAt(op.data, op.off)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if op.truncate || len(op.data) > 0 {
+			model = op.apply(model)
+		}
+		got := make([]byte, len(model))
+		if n, err := g.ReadAt(got, 0); n != len(model) || err != nil && err != io.EOF || !bytes.Equal(got, model) {
+			t.Fatalf("overlay differs from the model: %d of %d bytes, %v", n, len(model), err)
+		}
+	}
+	got := make([]byte, len(orig))
+	if _, err := f.ReadAt(got, 0); err != nil || !bytes.Equal(got, orig) {
+		t.Fatal("the base was changed")
 	}
 }
 

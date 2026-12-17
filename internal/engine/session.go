@@ -100,6 +100,7 @@ func charPos(err error, query string) error {
 func (s *Session) begin() {
 	if s.tx == nil {
 		s.tx = s.e.DB.Begin(s.level)
+		s.tx.Canceled = s.Canceled
 		s.start = s.e.opts.Clock()
 	}
 }
@@ -231,12 +232,17 @@ type Result struct {
 	rows []exec.Row
 	tag  string
 	sql  string
+	done func(changed int64) // called once all rows have been read
 }
 
 // Next returns the next row, or nil at the end.
 func (r *Result) Next() (exec.Row, error) {
 	if r.cur != nil {
 		row, err := r.cur.Next()
+		if row == nil && err == nil && r.done != nil {
+			r.done(r.cur.Affected())
+			r.done = nil
+		}
 		return row, charPos(err, r.sql)
 	}
 	if len(r.rows) == 0 {
@@ -321,6 +327,8 @@ func (s *Session) execute(p *Prepared, values []sql.Datum) (*Result, error) {
 			return nil, err
 		}
 		return textRows("SHOW", st.Name, v), nil
+	case *sql.Deallocate: // prepared statements belong to the protocol layer
+		return &Result{tag: "DEALLOCATE"}, nil
 	case *sql.Checkpoint:
 		return &Result{tag: "CHECKPOINT"}, s.e.DB.Checkpoint()
 	case *sql.Vacuum:
@@ -336,7 +344,12 @@ func (s *Session) execute(p *Prepared, values []sql.Datum) (*Result, error) {
 			return nil, err
 		}
 		c := s.context(plan.Build(b, *s.e.plans.Load()))
-		return &Result{Cols: b.Cols, cur: c.Run(), sql: p.SQL}, nil
+		r := &Result{Cols: b.Cols, cur: c.Run(), sql: p.SQL}
+		if b.Kind != "" {
+			e, file := s.e, b.Table.File
+			r.done = func(n int64) { e.changed(file, n) }
+		}
+		return r, nil
 	case *sql.Analyze:
 		return &Result{tag: "ANALYZE"}, s.analyze(st.Tables)
 	}
@@ -522,6 +535,13 @@ func (s *Session) Query(query string) ([]Table, error) {
 		out = append(out, t)
 	}
 	return out, s.Finish(nil)
+}
+
+// Run runs a single statement, reads its whole result and ends the implicit
+// transaction, if there is one.
+func (s *Session) Run(p *Prepared) (Table, error) {
+	t, err := s.collect(p)
+	return t, s.Finish(err)
 }
 
 func (s *Session) collect(p *Prepared) (Table, error) {

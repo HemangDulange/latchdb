@@ -186,6 +186,9 @@ func (tx *Tx) wait(blockers func() []*Tx) error {
 		if err := db.Log.Err(); err != nil {
 			return err
 		}
+		if tx.Canceled != nil && tx.Canceled() {
+			return pgerr.New(pgerr.QueryCanceled, "canceling statement due to user request")
+		}
 		if tx.inCycle() {
 			return pgerr.New(pgerr.DeadlockDetected, "deadlock detected").
 				WithHint("Retry the transaction.")
@@ -195,6 +198,13 @@ func (tx *Tx) wait(blockers func() []*Tx) error {
 		}
 		db.changed.Wait()
 	}
+}
+
+// WakeWaiters makes waiting transactions look again whether they were canceled.
+func (db *DB) WakeWaiters() {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	db.changed.Broadcast()
 }
 
 // inCycle reports whether the transaction waits, directly or not, for itself.
